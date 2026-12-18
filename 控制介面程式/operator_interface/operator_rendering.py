@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from localization_result_ui import localization_result_is_weak
+from operator_fonts import ensure_operator_fonts, resolve_tk_ui_font_family
 from operator_ui_style import ACCENT, BORDER, FONT_BOLD, FONT_SMALL, MUTED, TEXT
 from route_editor_wires import wire_color
 
@@ -734,6 +735,7 @@ class VideoCanvasDraw:
         self._items: list[tuple[str, int, tuple, dict]] = []
         self._cursor = 0
         self._fonts: dict[tuple[int, bool], Any] = {}
+        self._tk_family: str | None = None
         self._order_dirty = False
         self._hud_layout_cache = None
         self._hud_measure_cache = None
@@ -743,21 +745,16 @@ class VideoCanvasDraw:
 
         key = (size, bold)
         if key not in self._fonts:
-            available = set(tkfont.families(self.canvas))
-            family = next(
-                (
-                    name
-                    for name in ("Noto Sans CJK TC", "Noto Sans TC", "DejaVu Sans")
-                    if name in available
-                ),
-                "TkDefaultFont",
-            )
-            self._fonts[key] = tkfont.Font(
-                root=self.canvas,
-                family=family,
-                size=-size,
-                weight="bold" if bold else "normal",
-            )
+            if self._tk_family is None:
+                self._tk_family = resolve_tk_ui_font_family(self.canvas)
+            kwargs: dict[str, Any] = {
+                "root": self.canvas,
+                "size": -size,
+                "weight": "bold" if bold else "normal",
+            }
+            if self._tk_family != "TkDefaultFont":
+                kwargs["family"] = self._tk_family
+            self._fonts[key] = tkfont.Font(**kwargs)
         return self._fonts[key]
 
     def _tk_font(self, font: Any) -> Any:
@@ -1697,6 +1694,7 @@ def draw_magnetometer_axis(canvas: Any, guide: tuple[str, str, str] | None) -> N
     """
     if canvas is None:
         return
+    ensure_operator_fonts(canvas)
     canvas.delete("all")
     if guide is None:
         canvas.create_text(

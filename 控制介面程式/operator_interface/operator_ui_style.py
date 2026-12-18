@@ -55,13 +55,17 @@ MAP_OVERLAY_BG = "#22262c"
 MAP_OVERLAY_HOVER = "#30353d"
 MAP_OVERLAY_PRESSED = "#3b414a"
 
-FONT_FAMILY = "Sans"
-FONT_BODY = (FONT_FAMILY, 11)
-FONT_SMALL = (FONT_FAMILY, 10)
-FONT_BOLD = (FONT_FAMILY, 11, "bold")
-FONT_SMALL_BOLD = (FONT_FAMILY, 10, "bold")
-FONT_TITLE = (FONT_FAMILY, 12, "bold")
-FONT_DISPLAY = (FONT_FAMILY, 14, "bold")
+from operator_fonts import (
+    FONT_BODY as FONT_BODY,
+    FONT_BOLD as FONT_BOLD,
+    FONT_BRAND as FONT_BRAND,
+    FONT_DISPLAY as FONT_DISPLAY,
+    FONT_FAMILY as FONT_FAMILY,
+    FONT_SMALL as FONT_SMALL,
+    FONT_SMALL_BOLD as FONT_SMALL_BOLD,
+    FONT_TITLE as FONT_TITLE,
+    configure_tk_ui_fonts as configure_tk_ui_fonts,
+)
 
 # Padding rhythm shared by cards and dialogs: 4 / 8 / 12 pixels.
 PAD_S, PAD_M, PAD_L = 4, 8, 12
@@ -128,6 +132,7 @@ def _slim_scrollbars(style) -> None:
 
 def apply_operator_styles(root) -> None:
     """Apply the same readable, non-animated theme to the operator and editors."""
+    configure_tk_ui_fonts(root)
     style = ttk.Style(root)
     if style.theme_use() != "clam":
         style.theme_use("clam")
@@ -162,7 +167,7 @@ def apply_operator_styles(root) -> None:
     style.configure("HeaderTitle.TLabel", background=HEADER_BG, foreground=HEADER_FG,
                     font=FONT_DISPLAY)
     style.configure("HeaderBrand.TLabel", background=HEADER_BG, foreground=HEADER_ACCENT,
-                    font=(FONT_FAMILY, 15, "bold"))
+                    font=FONT_BRAND)
     style.configure("HeaderMuted.TLabel", background=HEADER_BG, foreground=HEADER_MUTED,
                     font=FONT_SMALL)
     style.configure("MapOverlay.TLabel", background=MAP_OVERLAY_BG, foreground=MAP_GHOST_FG,
@@ -196,7 +201,7 @@ def apply_operator_styles(root) -> None:
                  pressed=MAP_OVERLAY_PRESSED, foreground=MAP_GHOST_FG,
                  border=MAP_GHOST_BORDER, disabled_bg=MAP_OVERLAY_BG,
                  disabled_fg=DISABLED, disabled_border=MAP_OVERLAY_HOVER,
-                 focus=MAP_GHOST_FG_HOVER, font=(FONT_FAMILY, 15, "bold"),
+                 focus=MAP_GHOST_FG_HOVER, font=FONT_BRAND,
                  padding=(8, 10))
 
     # ---- grouped content ------------------------------------------------------

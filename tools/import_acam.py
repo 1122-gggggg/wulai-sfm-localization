@@ -407,8 +407,12 @@ def main():
         import tkinter as tk
         from tkinter import filedialog, messagebox
 
+        configure_paths()
+        from operator_fonts import configure_tk_ui_fonts
+
         root = tk.Tk()
         root.withdraw()
+        configure_tk_ui_fonts(root)
         path = filedialog.askopenfilename(
             title="選擇建圖完成的 map.zip", filetypes=[("地圖壓縮包", "*.zip")]
         )

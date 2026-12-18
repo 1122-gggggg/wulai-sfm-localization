@@ -5,6 +5,7 @@ import math
 
 import tkinter as tk
 
+from operator_fonts import ensure_operator_fonts
 from operator_ui_style import ACCENT, BORDER, FIELD, FONT_SMALL, MUTED, PANEL, TEXT
 
 
@@ -24,6 +25,7 @@ class VirtualStick(tk.Canvas):
                  on_change) -> None:
         super().__init__(master, width=self.SIZE, height=self.SIZE,
                          highlightthickness=0, takefocus=0, background=PANEL)
+        ensure_operator_fonts(self)
         self._on_change = on_change
         self.title = title
         self._x = 0.0

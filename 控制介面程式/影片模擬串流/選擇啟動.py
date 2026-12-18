@@ -154,12 +154,18 @@ def choose_mode(*, expand_blocked: str | None) -> str:
     try:
         import tkinter as tk
 
+        operator_dir = str(workspace_root() / "控制介面程式" / "operator_interface")
+        if operator_dir not in sys.path:
+            sys.path.insert(0, operator_dir)
+        from operator_fonts import FONT_TITLE, configure_tk_ui_fonts
+
         app = tk.Tk()
+        configure_tk_ui_fonts(app)
         app.title("選擇定位模式")
         app.attributes("-topmost", True)
         app.resizable(False, False)
         variable = tk.StringVar(value=MODE_LOCALIZE)
-        tk.Label(app, text="這次要使用哪一種定位？", font=("Sans", 12, "bold")).pack(
+        tk.Label(app, text="這次要使用哪一種定位？", font=FONT_TITLE).pack(
             anchor="w", padx=14, pady=(12, 6)
         )
         for mode in MODES:

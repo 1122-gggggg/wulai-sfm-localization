@@ -428,7 +428,11 @@ def test_pillow_overlay_font_resolves_to_a_cjk_capable_local_font() -> None:
 
     assert font_path is not None
     assert font_path.is_file()
-    assert "CJK" in font_path.name or "NotoSansTC" in font_path.name
+    name = font_path.name.casefold()
+    assert any(
+        token in name
+        for token in ("cjk", "notosanstc", "sourcehan", "wqy", "droidsans", "uming", "msjh", "pingfang")
+    )
 
 
 def test_simulated_video_hud_never_claims_to_be_live() -> None:

@@ -17,6 +17,7 @@ from local_site_assets import (
     list_site_packages,
 )
 from operator_actions import ActionResult, SiteAssetActions
+from operator_fonts import ensure_operator_fonts
 from operator_ui_style import FONT_SMALL, TEXT_BOX
 
 
@@ -54,6 +55,7 @@ class SiteAssetsPanel(ttk.LabelFrame):
             parent,
             text="地圖與 AUTO 航線",
         )
+        ensure_operator_fonts(self)
         self.actions = actions
         self.request_apply = request_apply
         self.request_route_editor = request_route_editor

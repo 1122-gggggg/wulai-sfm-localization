@@ -43,7 +43,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 try:
     import tkinter as tk
     from tkinter import messagebox, ttk
@@ -172,6 +172,11 @@ from map_point_io import (
     read_reference_pose_points as read_reference_pose_points,
 )
 from lost_hold_policy import LostHoldPolicy
+from operator_fonts import (
+    _PIL_UI_FONT_CACHE as _PIL_UI_FONT_CACHE,
+    pil_ui_font as pil_ui_font,
+    resolve_pil_ui_font_path as resolve_pil_ui_font_path,
+)
 from virtual_stick import VirtualStick
 from operator_ui_style import (
     BG, FONT_BOLD, FONT_SMALL, FONT_SMALL_BOLD, FONT_TITLE, MAP_GHOST_BORDER, MAP_GHOST_FG,
@@ -378,36 +383,7 @@ LIVE_DETECTION_STATUS_PATH = Path("/tmp/sfm_flight_operator_detection_status.jso
 SIMULATED_STREAM_INTERFACE = "simulated-stream"
 REAL_FLIGHT_INTERFACE = "real-flight"
 
-_PIL_UI_FONT_CANDIDATES = {
-    False: (
-        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
-        Path("/usr/share/fonts/opentype/noto/NotoSansTC-Regular.otf"),
-    ),
-    True: (
-        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
-        Path("/usr/share/fonts/opentype/noto/NotoSansTC-Bold.otf"),
-    ),
-}
-_PIL_UI_FONT_CACHE: dict[tuple[int, bool], ImageFont.ImageFont] = {}
-
-
-def resolve_pil_ui_font_path(*, bold: bool = False) -> Path | None:
-    """Return an installed offline font that renders Traditional Chinese."""
-    for path in _PIL_UI_FONT_CANDIDATES[bool(bold)]:
-        if path.is_file():
-            return path
-    return None
-
-
-def pil_ui_font(size: int = 13, *, bold: bool = False) -> ImageFont.ImageFont:
-    key = (max(8, int(size)), bool(bold))
-    cached = _PIL_UI_FONT_CACHE.get(key)
-    if cached is not None:
-        return cached
-    path = resolve_pil_ui_font_path(bold=bold)
-    font = ImageFont.truetype(str(path), key[0]) if path else ImageFont.load_default()
-    _PIL_UI_FONT_CACHE[key] = font
-    return font
+# Overlay/PIL font lookup lives in operator_fonts.py and is re-exported above.
 
 
 #: Detection box colours, indexed by ``class_id % len``.

@@ -67,7 +67,13 @@ EOF
 fi
 
 root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-python_bin="${SFM_PYTHON:-python3.10}"
+if [[ -n "${SFM_PYTHON:-}" ]]; then
+  python_bin="$SFM_PYTHON"
+elif [[ -x /usr/bin/python3.10 ]] && /usr/bin/python3.10 -c "import tkinter; r = tkinter.Tk(useTk=False); assert r.tk.call('tk::pkgconfig', 'get', 'fontsystem') == 'xft'" >/dev/null 2>&1; then
+  python_bin="/usr/bin/python3.10"
+else
+  python_bin="python3.10"
+fi
 venv_dir="${SFM_VENV_DIR:-$root_dir/.venv}"
 venv_python="$venv_dir/bin/python"
 requirements_lock="$root_dir/requirements/runtime-lock.txt"
