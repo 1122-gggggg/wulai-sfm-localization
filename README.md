@@ -1,20 +1,20 @@
 # 場域地圖定位系統
 
-## 從另一台電腦匯入「一鍵建圖」的 ZIP
+## 從建圖電腦匯入 GlueMap + EDM 場域包
 
-1. 使用新版 [a_click_a_map](https://github.com/1122-gggggg/a_click_a_map) 原生桌面版建圖。把 **`map.zip`** 複製到這台電腦，保留壓縮格式。只使用可信來源的地圖包，內含現場影像。
-2. 在已安裝定位系統的 Linux 電腦執行 **`匯入建圖包.sh`**，選取 ZIP。若定位相機與建圖時同一模式，可使用各區第一支影片的相機參數。若鏡頭、裁切或防手震設定不同，請選「是」，指定定位相機在 16:9、已去畸變模式下的 PINHOLE JSON。
-3. 等待「匯入完成」，記下每區的名稱及對應影片。開啟定位系統，在地圖清單選取這次要定位的區域。各區擁有獨立座標，請勿跨區沿用位置或航線。
+1. 使用 [a_click_a_map](https://github.com/1122-gggggg/a_click_a_map) 的 **GlueMap + EDM** 工作台完成建圖與 3D 檢查後，按 **「匯出場域 ZIP」**（或執行 `./run.sh export-site <run_dir> --out <dir> --site-id <id> --zip`）取得場域壓縮包 **`<site>.zip`**。本系統僅支援 GlueMap + EDM 流程（不支援 QuickMap 格式）。
+2. 在已安裝定位系統的 Linux 電腦執行 **`匯入建圖包.sh`**，選取 GlueMap 場域 `.zip`（或於命令列直接傳入 `.zip`、已解壓場域資料夾或 GlueMap `run` 資料夾）。若定位相機與建圖時同一模式，可沿用建圖模型相機；若鏡頭、裁切或防手震設定不同，請選「是」，指定定位相機在 16:9、已去畸變模式下的 PINHOLE JSON。
+3. 等待「匯入完成」並記下各區名稱與來源影片。開啟定位系統，在地圖清單選取這次要定位的區域。若單次建圖包含互不連通的多組影片（共用 3D 點少於 50），匯入器會自動拆分為獨立座標場域；各區擁有獨立座標，請勿跨區沿用位置或航線。
 
-這個入口驗證 `acam-portable/v1` 的檔名、檔案大小及 SHA-256，使用本機 BoQ 權重建立 16,384 維檢索庫，從每區至少 100 張有效畫面推算垂直方向，再交給現有 DIRECT 載入器驗證。每個區域包含模型、關鍵影像、定位索引、點雲、相機參數與來源影片清單。處理完成後原始影片與建圖電腦均可離線。既有場域、上次選擇及飛行權限維持原狀。
+這個入口驗證 GlueMap 場域包內容與 `direct_bundle.json` SHA-256，使用本機 BoQ 權重建立 16,384 維檢索庫，篩除點雲遠端離群點並推算重力對齊方向，再交由現有 DIRECT 載入器驗證。每個區域包含模型、關鍵影像、定位索引、點雲、相機參數與來源影片清單。處理完成後原始影片與建圖電腦均可離線；既有場域、上次選擇及飛行權限維持原狀。
 
-**執行環境**　定位端沿用本專案的 Linux Python 環境、Tk、NVIDIA CUDA 與 [BoQ／EDM 權重](RUNTIME_ARTIFACTS.json)。Windows 或 Linux 都能建圖。Windows 使用者若要操作本定位系統，仍須另備原有 Linux 定位環境。卡在建立索引時，請先確認模型檔、可用顯示記憶體與磁碟空間。原生建圖 ZIP 與舊版 MegaLoc 匯出包是不同格式。
+**執行環境**　定位端沿用本專案的 Linux Python 環境、Tk、NVIDIA CUDA 與 [BoQ／EDM 權重](RUNTIME_ARTIFACTS.json)。卡在建立索引時，請先確認模型檔、可用顯示記憶體與磁碟空間。本入口不再接受舊版 QuickMap (`acam-portable/v1`) 地圖包。
 
-工程人員也可以從專案根目錄離線匯入。可用 `SFM_VENV_DIR` 指向已安裝的定位環境，預設為 `.venv`。
+工程人員也可以從專案根目錄離線匯入（可用 `SFM_VENV_DIR` 指向已安裝的定位環境，預設為 `.venv`）：
 
 ```bash
-./匯入建圖包.sh /path/to/map.zip
-./匯入建圖包.sh /path/to/map.zip --camera /path/to/query-camera.json
+./匯入建圖包.sh /path/to/gluemap_site.zip
+./匯入建圖包.sh /path/to/gluemap_site.zip --camera /path/to/query-camera.json
 ```
 
 新場域只用於地面定位評估。先用未參與建圖的影片檢查覆蓋範圍。單張畫面定位通過不代表連續追蹤、絕對定位精度或飛行驗收。
