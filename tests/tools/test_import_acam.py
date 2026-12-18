@@ -142,3 +142,30 @@ def test_camera_scaling_and_override(tmp_path) -> None:
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="去畸變"):
         tool.camera_for_stream(cam, path)
+
+
+def test_derive_area_gravity_supports_smaller_gluemap_subareas(tmp_path) -> None:
+    tool.configure_paths()
+    import sys
+
+    sys.path.insert(0, str(tool.ROOT / "定位演算法/validation"))
+    poses = {}
+    for i in range(30):
+        yaw = 2.0 * np.pi * i / 30
+        forward = np.array([np.cos(yaw), 0.3, np.sin(yaw)])
+        forward /= np.linalg.norm(forward)
+        right = np.cross(forward, [0.0, -1.0, 0.0])
+        right /= np.linalg.norm(right)
+        down = np.cross(forward, right)
+        rot = np.stack([right, down, forward])
+        poses[f"vid/frame_{i:04d}.jpg"] = {"R": rot.tolist(), "t": [float(i), 0.0, 0.0]}
+    poses_path = tmp_path / "reference_poses.json"
+    poses_path.write_text(json.dumps({"poses": poses}), encoding="utf-8")
+    align_path = tmp_path / "T_align_gravity.json"
+
+    tool._derive_area_gravity(poses_path, align_path, "subarea_test", 30)
+
+    doc = json.loads(align_path.read_text(encoding="utf-8"))
+    assert doc["schema"] == "sfm-align/v2"
+    assert doc["derivation"]["n_poses"] == 30
+    assert abs(doc["gravity_glomap"][1] - 1.0) < 1e-6

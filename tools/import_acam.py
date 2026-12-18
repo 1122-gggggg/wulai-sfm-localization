@@ -385,13 +385,41 @@ def _derive_area_gravity(poses_path: Path, align_path: Path, frame_name: str, nu
         gravity, agreement = -gravity, -agreement
     if agreement < dmg.MIN_SIGN_AGREEMENT:
         raise ValueError("無法判斷重力朝向。")
-    residual_deg = math.degrees(math.asin(min(1.0, float(np.percentile(np.abs(right @ gravity), 95)))))
+    residual_p95 = float(np.percentile(np.abs(right @ gravity), 95))
+    residual_deg = math.degrees(math.asin(min(1.0, residual_p95)))
     if residual_deg > dmg.MAX_RESIDUAL_DEG:
         raise ValueError(f"相機水平滾轉誤差過大（p95={residual_deg:.2f} deg），無法推算重力。")
-    evidence = dmg.align_document(
-        gravity, dmg.camera_centres(poses_path), frame_name, residual_deg, agreement, len(rotations)
+    rot = dmg.basis_from_gravity(gravity)
+    aligned = dmg.camera_centres(poses_path) @ rot.T
+    extent = (aligned.max(axis=0) - aligned.min(axis=0)).tolist()
+    deviation = math.degrees(
+        math.acos(float(np.clip(np.dot(rot[2], np.array([0.0, -1.0, 0.0])), -1.0, 1.0)))
     )
-    release.write_json(align_path, evidence)
+    release.write_json(
+        align_path,
+        {
+            "schema": "sfm-align/v2",
+            "frame_from": f"{frame_name}_glomap",
+            "frame_to": f"{frame_name}_gravity_aligned_Zup",
+            "R": rot.tolist(),
+            "t": [0.0, 0.0, 0.0],
+            "note": "p_aligned = R @ p_glomap. Z is up (anti-gravity), X keeps the GLOMAP +X azimuth.",
+            "gravity_glomap": gravity.tolist(),
+            "derivation": {
+                "method": "smallest eigenvector of sum(right_i right_i^T) over camera X axes",
+                "assumption": "gimbal holds roll ~0, so every camera right axis is horizontal",
+                "sign_convention": "gravity points DOWN, resolved against the mean camera down axis (never against a world axis)",
+                "n_poses": int(len(rotations)),
+                "residual_right_dot_g_p95": residual_p95,
+                "residual_deg_p95": residual_deg,
+                "sign_agreement": agreement,
+                "deviation_from_old_Yup_deg": deviation,
+                "source_poses": poses_path.name,
+                "tool": "tools/import_acam.py",
+            },
+            "aligned_extent": {"camera_bbox": extent, "height_range": extent[2]},
+        },
+    )
 
 
 def generate_bank(area: Path, model, extractor, loc: Path) -> list[str]:
