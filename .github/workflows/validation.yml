@@ -2,7 +2,11 @@ name: validation
 
 on:
   push:
+    paths-ignore:
+      - 'mapping/**'
   pull_request:
+    paths-ignore:
+      - 'mapping/**'
   workflow_dispatch:
 
 jobs:
@@ -33,7 +37,8 @@ jobs:
             --exclude '**/test*.py' \
             --exclude '**/tests/**' \
             --exclude '定位演算法/deploy_code/runtime/**' \
-            --exclude '定位演算法/deploy_code/sfm_direct_deploy/vendor/**'
+            --exclude '定位演算法/deploy_code/sfm_direct_deploy/vendor/**' \
+            --exclude 'mapping/**'
       - name: Dependency vulnerability audit and CycloneDX SBOM
         run: |
           python tools/security_dependency_gate.py \

@@ -26,6 +26,17 @@
 - Report the result, verification, and any remaining limitation concisely.
   Distinguish checks actually run from checks that require other environments.
 
+## Mapping subtree
+
+- `mapping/` is the mapping program (formerly the a_click_a_map repo), merged with
+  its history. It runs on a separate mapping computer with its own environment;
+  do not run its setup or mapping scripts on the localization computer.
+- It is excluded from the localization manifest, Ruff, and root pytest; run its
+  tests from inside `mapping/`, which has its own `pytest.ini`.
+- The handoff between the two is the site folder described in
+  `控制介面程式/site_profiles/建圖端輸出規格.md`; changes on either side must keep
+  that format compatible.
+
 ## Context and tools
 
 - Load only skills whose workflow matches the task, and only the references

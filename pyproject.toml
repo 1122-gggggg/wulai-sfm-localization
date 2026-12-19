@@ -17,6 +17,8 @@ exclude = [
   # VENDOR_PROVENANCE.json, never restyled. Local patches are linted through
   # their own tests, not by reformatting a third-party tree.
   "定位演算法/deploy_code/sfm_direct_deploy/vendor",
+  # 建圖端程式（原 a_click_a_map），沿用它自己的程式風格，不套定位端規則。
+  "mapping",
 ]
 
 [tool.ruff.lint]

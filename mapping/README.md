@@ -17,7 +17,7 @@
    - 用滑鼠旋轉縮放，或直接按上方 **`俯視`、`側視`、`放大 ＋`、`縮小 －`、`移動模式`（觸控板適用）、`全螢幕大視窗`** 檢查地形是否完整。
    - 確認沒有嚴重斷裂或錯位後，按 **`✓ 確認地圖可用`**。**（未確認的地圖不能用於巡航定位。）**
    - 原始版若需搬到另一台電腦使用，確認後可按 **`匯出場域 ZIP`**。
-   - 在定位系統電腦執行 `./匯入建圖包.sh <場域.zip>`（或不帶參數開啟檔案視窗選取），自動建立 16,384 維 BoQ 定位索引、檢查重力方向並匯入定位場域（若單次建圖包含互不連通的多組航段，會自動拆分為獨立座標場域）。
+   - 把 `<site_id>.zip` 複製到定位電腦並解壓縮，得到含 `site_profile.json` 的 `<site_id>/` 資料夾。在定位系統控制介面的「場域資產」按 **`＋ 新增地圖`**，點選這個資料夾；預檢通過會自動匯入並切換地圖（格式見本 repo 根目錄的 `控制介面程式/site_profiles/建圖端輸出規格.md`）。
 4. **巡航定位（左側「② 巡航定位」）**
    - 直接按成果上的 **`▶ 用此地圖巡航定位`**，或在左側「② 巡航定位」選取已確認的地圖。
    - 拖入或選擇新的巡航影片，按 **`開始巡航定位`**；完成後會顯示定位品質評等、覆蓋率進度條，以及標示起點（綠點）與終點（紅方塊）的航跡俯視圖。
@@ -60,8 +60,11 @@ Windows 的引擎與模型安裝在 WSL2 Ubuntu 內，視窗透過 WSLg 顯示�
 
 Linux（Ubuntu 桌面）直接執行；**Windows 請先裝 WSL2＋Ubuntu 22.04 再在 Ubuntu 家目錄內執行**（勿放 `/mnt/c`，詳見 [`docs/工程人員安裝說明.md`](docs/工程人員安裝說明.md) §2、§3A）。
 
+本程式已併入定位 repo 的 `mapping/` 子目錄。建圖電腦只需取出 `mapping/`，不必下載定位端的檔案：
+
 ```bash
-git clone https://github.com/1122-gggggg/a_click_a_map && cd a_click_a_map
+git clone --filter=blob:none --sparse https://github.com/1122-gggggg/wulai-sfm-localization ~/wulai-sfm-localization
+cd ~/wulai-sfm-localization && git sparse-checkout set mapping && cd mapping
 ./scripts/setup.sh              # 原始版：第三方程式＋patch＋權重（EDM 權重 edm_outdoor.ckpt 需自備）
 moge3/scripts/setup.sh          # MoGe-3 版（另見 moge3/README.md）
 ./run.sh doctor                 # 全綠才算裝好

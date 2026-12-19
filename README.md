@@ -1,4 +1,29 @@
 # 場域地圖定位系統
+
+這個 repo 包含建圖與定位兩部分，通常在兩台不同的電腦執行：
+
+| 用途 | 在哪台電腦 | 入口 |
+|---|---|---|
+| **建圖**：無人機影片 → 3D 地圖 → 匯出場域 ZIP | 建圖電腦（Ubuntu，或 Windows + WSL2） | `mapping/` 底下：Windows 雙擊 `mapping/開啟地圖工作台.cmd`；Linux 執行 `mapping/gui.sh`；命令列 `mapping/run.sh`。安裝與操作見 [`mapping/README.md`](mapping/README.md) |
+| **定位與飛行** | 定位電腦（這套 Linux 工作區） | 根目錄 `一鍵啟動.sh` |
+
+**建圖電腦只需要 `mapping/`**，不必下載定位端的檔案：
+
+```bash
+git clone --filter=blob:none --sparse https://github.com/1122-gggggg/wulai-sfm-localization
+cd wulai-sfm-localization && git sparse-checkout set mapping && cd mapping
+```
+
+**地圖從建圖電腦交給定位電腦**：建圖工作台確認地圖後按「匯出場域 ZIP」，把 `<site_id>.zip`
+複製到定位電腦並解壓縮，在控制介面「場域資產」按「＋ 新增地圖」，點選含 `site_profile.json`
+的 `<site_id>/` 資料夾，預檢通過即自動匯入。交付格式見
+[`控制介面程式/site_profiles/建圖端輸出規格.md`](控制介面程式/site_profiles/建圖端輸出規格.md)。
+
+兩邊各自使用自己的 Python 環境（建圖端見 `mapping/scripts/setup.sh`，定位端是根目錄 `.venv`），
+不要在定位電腦執行 `mapping/` 的安裝或建圖腳本。`mapping/` 有自己的測試設定：
+在 `mapping/` 目錄內執行 `pytest`。
+
+## 定位端工作區
 ```text
 <workspace-root>/                   ← workspace root，同時是 git repo
 ├── 定位演算法/       ★唯一一份定位演算法（EDM runtime、飛控、安全邏輯、驗證與建圖工具）

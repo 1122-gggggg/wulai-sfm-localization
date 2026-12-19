@@ -128,7 +128,7 @@ def test_gravity_recovers_down() -> None:
 
 
 def test_export_site_validates_against_localization_repo(tmp_path: Path) -> None:
-    wulai = Path("/home/cihcilab/work/wulai-sfm-localization")
+    wulai = Path(__file__).resolve().parents[2]  # 定位端就是同一個 repo 的根目錄
     if not (wulai / "定位演算法/deploy_code/sfm_direct_deploy/direct_map.py").exists():
         pytest.skip("localization repo not checked out")
     run = _synthetic_run(tmp_path)

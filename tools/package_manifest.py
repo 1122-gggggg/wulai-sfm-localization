@@ -61,6 +61,8 @@ EXCLUDED_PATHS = {
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".swp", ".swo", ".tmp", ".bak", ".orig", ".rej"}
 EXCLUDED_PREFIXES = (
     "地圖檔/",
+    # 建圖端程式（原 a_click_a_map），在另一台電腦執行，不屬於定位端發布內容。
+    "mapping/",
     "runs/",
     "模擬器/測試影片/",
     "定位演算法/validation/report_",

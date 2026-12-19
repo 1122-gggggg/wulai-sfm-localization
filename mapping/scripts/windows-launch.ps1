@@ -30,7 +30,7 @@ try {
     }
     Write-Host "Linux 核心：$kernel"
     if (-not $repo) {
-        foreach ($candidate in @('a_click_a_map', 'acam', 'Desktop/a_click_a_map', 'projects/a_click_a_map', '/opt/a_click_a_map', '/opt/acam')) {
+        foreach ($candidate in @('wulai-sfm-localization/mapping', 'a_click_a_map', 'acam','Desktop/a_click_a_map', 'projects/a_click_a_map', '/opt/a_click_a_map', '/opt/acam')) {
             & wsl.exe @options --cd '~' --exec test -f "$candidate/gui.sh"
             if ($LASTEXITCODE -eq 0) {
                 $repo = (& wsl.exe @options --cd '~' --exec realpath $candidate).Trim()
