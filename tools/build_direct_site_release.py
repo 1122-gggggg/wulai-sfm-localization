@@ -393,7 +393,6 @@ def write_reference_poses(
     coordinate_frame_id: str,
     model_digest: str,
     ref_names: list[str],
-    query_camera: dict = QUERY_CAMERA,
 ) -> tuple[str, dict]:
     """Every registered image's world->camera pose, keyed by COLMAP image name."""
     poses: dict[str, dict] = {}
@@ -420,8 +419,8 @@ def write_reference_poses(
         "schema_version": 2,
         "coordinate_frame_id": coordinate_frame_id,
         "source_model_sha256": model_digest,
-        "camera": query_camera,
-        "cameras": {"query_camera": query_camera},
+        "camera": QUERY_CAMERA,
+        "cameras": {"query_camera": QUERY_CAMERA},
         "ref_names": ref_names,
         "poses": poses,
     }
