@@ -65,10 +65,10 @@ code { background: #f6f8fa; padding: 1px 5px; border-radius: 3px; font-size: 10p
 <ol class="steps">
   <li><b>下載程式</b>（Linux 和 Windows 的做法不一樣，先看自己是哪一種）：
   <ul>
-    <li><b>Linux 電腦（Ubuntu 桌面）</b>：在終端機執行<br><code>git clone https://github.com/1122-gggggg/a_click_a_map</code><br>沒有 git 就先裝（<code>sudo apt install git</code>）。建議放在<b>沒有中文與空白</b>的路徑，例如 <code>/opt/a_click_a_map</code>。</li>
-    <li><b>Windows 電腦</b>：不能直接跑，要先裝一個 Ubuntu 子系統（WSL2），再在裡面做跟 Linux 一樣的事：<br>① 到 Microsoft Store 安裝 <b>Ubuntu 22.04</b>（Windows 11 內建 WSLg，視窗會直接跳出來；另需 NVIDIA 官網支援 CUDA on WSL 的驅動）。<br>② 打開 Ubuntu 終端機，先裝 git（<code>sudo apt update &amp;&amp; sudo apt install git</code>），再執行上面的 <code>git clone</code>。<br>③ <b>程式一定要放在 Ubuntu 家目錄裡</b>（例如 <code>~/a_click_a_map</code>），不要放在 <code>/mnt/c</code>（Windows 磁碟，速度慢、環境會壞）。影片可以先放 Windows 桌面再用檔案選擇器挑，或複製進 Ubuntu 再用。</li>
+    <li><b>Linux 電腦（Ubuntu 桌面）</b>：在終端機執行<br><code>git clone --filter=blob:none --sparse https://github.com/1122-gggggg/wulai-sfm-localization</code><br><code>cd wulai-sfm-localization &amp;&amp; git sparse-checkout set mapping &amp;&amp; cd ..</code><br>（只下載建圖用的 <code>mapping/</code>，不會下載定位端的大型檔案）<br>沒有 git 就先裝（<code>sudo apt install git</code>）。建議放在<b>沒有中文與空白</b>的路徑，例如 <code>/opt/wulai-sfm-localization</code>。</li>
+    <li><b>Windows 電腦</b>：不能直接跑，要先裝一個 Ubuntu 子系統（WSL2），再在裡面做跟 Linux 一樣的事：<br>① 到 Microsoft Store 安裝 <b>Ubuntu 22.04</b>（Windows 11 內建 WSLg，視窗會直接跳出來；另需 NVIDIA 官網支援 CUDA on WSL 的驅動）。<br>② 打開 Ubuntu 終端機，先裝 git（<code>sudo apt update &amp;&amp; sudo apt install git</code>），再執行上面兩行指令。<br>③ <b>程式一定要放在 Ubuntu 家目錄裡</b>（例如 <code>~/wulai-sfm-localization</code>），不要放在 <code>/mnt/c</code>（Windows 磁碟，速度慢、環境會壞）。影片可以先放 Windows 桌面再用檔案選擇器挑，或複製進 Ubuntu 再用。</li>
   </ul></li>
-  <li><b>安裝引擎</b>（約 30～60 分鐘，需連網，會下載約 8 GB 的模型權重）：<br><code>cd a_click_a_map</code><br><code>./scripts/setup.sh</code><br>MoGe-3 版（稀疏＋稠密點雲）另外執行 <code>moge3/scripts/setup.sh</code>，細節見《工程人員安裝說明》。注意：EDM 定位權重（<code>edm_outdoor.ckpt</code>）不會自動下載，請向工程人員索取並放到 <code>third_party/EDM/weights/</code>。</li>
+  <li><b>安裝引擎</b>（約 30～60 分鐘，需連網，會下載約 8 GB 的模型權重）：<br><code>cd wulai-sfm-localization/mapping</code><br><code>./scripts/setup.sh</code><br>MoGe-3 版（稀疏＋稠密點雲）另外執行 <code>moge3/scripts/setup.sh</code>，細節見《工程人員安裝說明》。注意：EDM 定位權重（<code>edm_outdoor.ckpt</code>）不會自動下載，請向工程人員索取並放到 <code>third_party/EDM/weights/</code>。</li>
   <li><b>檢查環境</b>：<br><code>./run.sh doctor</code><br>每一行都要是 <code>[ok]</code> 才算安裝成功。有紅字請看《工程人員安裝說明》第 6 節，或把整段文字給工程人員。</li>
   <li><b>放桌面捷徑</b>（一次就好）：<br><code>./安裝桌面捷徑.sh</code><br>裝完桌面會出現圖示。若圖示顯示成文字檔，在它上面按右鍵選「允許啟動」。<br>若桌面沒出現圖示：登出再登入一次；或按 Super 鍵（Windows 鍵）搜尋「無人機」，從應用程式啟動也一樣。</li>
   <li><b>開啟程式</b>：在桌面<b>連按兩下</b>「無人機自動建圖巡航系統」圖示，看到主畫面（圖 1）就可以從第 4 節開始建圖。</li>
