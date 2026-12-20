@@ -15,8 +15,9 @@ cd wulai-sfm-localization && git sparse-checkout set mapping && cd mapping
 ```
 
 **地圖從建圖電腦交給定位電腦**：建圖工作台確認地圖後按「匯出場域 ZIP」，把 `<site_id>.zip`
-複製到定位電腦並解壓縮，在控制介面「場域資產」按「＋ 新增地圖」，點選含 `site_profile.json`
-的 `<site_id>/` 資料夾，預檢通過即自動匯入。交付格式見
+複製到定位電腦（例如「下載」資料夾），在控制介面「場域資產」按「＋ 新增地圖」，直接點選那個 ZIP：
+會在 ZIP 旁邊解壓縮、預檢、匯入並切換地圖。建圖端的 MegaLoc 檢索庫會在匯入時自動換成定位端用的
+BoQ（約每百張關鍵影格 10 秒）。交付格式見
 [`控制介面程式/site_profiles/建圖端輸出規格.md`](控制介面程式/site_profiles/建圖端輸出規格.md)。
 
 兩邊各自使用自己的 Python 環境（建圖端見 `mapping/scripts/setup.sh`，定位端是根目錄 `.venv`），

@@ -358,6 +358,33 @@ def test_selecting_valid_map_folder_automatically_imports_and_applies(site_panel
     assert state.applied == [folder / "site_profile.json"]
 
 
+def test_selecting_mapping_zip_unpacks_then_imports(site_panel):
+    import zipfile
+
+    state = site_panel
+    deliveries = state.folders["A"].parent / "deliveries"
+    deliveries.mkdir()
+    with zipfile.ZipFile(deliveries / "C.zip", "w") as bundle:
+        bundle.writestr("C/site_profile.json", json.dumps({"site_id": "C", "display_name": "C"}))
+    state.panel._choose_site()
+    dialog = state.panel._add_map_dialog
+    dialog.navigate(deliveries)
+    rows = {dialog.tree.item(row, "text"): row for row in dialog.tree.get_children()}
+    assert dialog.tree.item(rows["▣  C.zip"], "values") == ("建圖 ZIP",)
+    dialog.tree.selection_set(rows["▣  C.zip"])
+    deadline = time.monotonic() + 5.0
+    while not (deliveries / "C").is_dir() and time.monotonic() < deadline:
+        state.root.update()
+        time.sleep(0.02)
+    # The stub preview never reports ready, so the dialog stays on the extracted folder.
+    for _ in range(20):
+        state.root.update()
+        time.sleep(0.02)
+    assert (deliveries / "C/site_profile.json").is_file()
+    assert dialog.current_dir == deliveries
+    assert dialog.preview is not None and dialog.preview.folder == deliveries / "C"
+
+
 def test_import_validation_failure_preserves_active_map_and_profile(site_panel):
     state = site_panel
     previous = _routes(state.panel)

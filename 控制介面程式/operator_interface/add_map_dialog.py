@@ -2,17 +2,19 @@
 
 View only. What a folder contains is decided by local_site_assets.preview_site_folder
 and, authoritatively, by the importer the caller runs; this window never copies,
-hashes or activates anything itself.
+hashes or activates anything itself. The one exception is a 建圖端 site ZIP, which
+local_site_assets.extract_site_zip unpacks next to itself before the usual preview.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import tkinter as tk
 from tkinter import ttk
 
-from local_site_assets import SiteFolderPreview, preview_site_folder
+from local_site_assets import SiteFolderPreview, extract_site_zip, preview_site_folder
 from operator_ui_style import (
     FONT_BOLD, FONT_SMALL_BOLD, HEADING, ON_STATE, STATE_BLOCKED, STATE_GOOD,
     STATE_WAITING, TEXT, TEXT_BLOCKED, TEXT_GOOD, apply_operator_styles,
@@ -49,6 +51,19 @@ def list_child_folders(folder: Path) -> list[tuple[Path, bool]]:
     return sorted(entries, key=lambda item: (not item[1], item[0].name.casefold()))
 
 
+def list_site_zips(folder: Path) -> list[Path]:
+    """Visible .zip files: 建圖端 delivers a site as <site_id>.zip."""
+    found = []
+    for child in folder.iterdir():
+        try:
+            if (not child.name.startswith(".") and child.suffix.lower() == ".zip"
+                    and child.is_file()):
+                found.append(child)
+        except OSError:
+            continue
+    return sorted(found, key=lambda path: path.name.casefold())
+
+
 class AddMapDialog(tk.Toplevel):
     """Non-modal on purpose: a grab would make 原地降落／停止電腦動作 unclickable."""
 
@@ -72,7 +87,8 @@ class AddMapDialog(tk.Toplevel):
         self.geometry("1020x660")
         self.current_dir: Path | None = None
         self.preview: SiteFolderPreview | None = None
-        self._entries: list[tuple[Path, bool]] = []
+        self._entries: list[tuple[Path, str]] = []
+        self._unzipping: Path | None = None
         self.path_var = tk.StringVar()
         self.status_var = tk.StringVar()
         self.name_var = tk.StringVar()
@@ -96,7 +112,8 @@ class AddMapDialog(tk.Toplevel):
         ttk.Label(title, text="新增地圖", style="HeaderTitle.TLabel").pack(side="left")
         ttk.Label(
             header,
-            text="點選含 site_profile.json 的場域資料夾，預檢通過就會自動匯入並切換地圖。",
+            text="點選建圖端給的場域 ZIP，或含 site_profile.json 的場域資料夾；"
+                 "預檢通過就會自動匯入並切換地圖。",
             style="HeaderMuted.TLabel",
         ).pack(anchor="w", pady=(4, 0))
 
@@ -155,6 +172,7 @@ class AddMapDialog(tk.Toplevel):
         self.tree.column("kind", width=110, minwidth=90, stretch=False)
         self.tree.tag_configure("site", foreground=HEADING, font=FONT_BOLD)
         self.tree.tag_configure("folder", foreground=TEXT)
+        self.tree.tag_configure("zip", foreground=HEADING, font=FONT_BOLD)
         scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.grid(row=0, column=0, sticky="nsew")
@@ -165,7 +183,8 @@ class AddMapDialog(tk.Toplevel):
         self.tree.bind("<BackSpace>", lambda _event: self.go_up())
         hint = ttk.Label(
             parent,
-            text="◆ 點選場域資料夾即可匯入。一般資料夾用雙擊或 Enter 開啟，Backspace 回上一層。",
+            text="◆ 點選場域資料夾即可匯入；▣ 建圖 ZIP 點一下會先在旁邊解壓縮再匯入。"
+                 "一般資料夾用雙擊或 Enter 開啟，Backspace 回上一層。",
             style="Secondary.TLabel",
         )
         hint.grid(row=4, column=0, sticky="ew", pady=(8, 0))
@@ -211,27 +230,30 @@ class AddMapDialog(tk.Toplevel):
     def navigate(self, folder: str | Path, *, select: Path | None = None) -> None:
         try:
             target = Path(folder).expanduser().resolve()
-            entries = list_child_folders(target)
+            folders = list_child_folders(target)
+            zips = list_site_zips(target)
         except OSError as exc:
             self.status_var.set(f"無法開啟 {folder}：{exc}")
             return
         self.current_dir = target
+        entries = [(path, "site" if is_site else "folder") for path, is_site in folders]
+        entries += [(path, "zip") for path in zips]
         self._entries = entries
         self.path_var.set(str(target))
         self.tree.delete(*self.tree.get_children())
-        for index, (path, is_site) in enumerate(entries):
+        marks = {"site": ("◆", "場域資料夾"), "folder": ("▸", "資料夾"), "zip": ("▣", "建圖 ZIP")}
+        for index, (path, kind) in enumerate(entries):
+            mark, label = marks[kind]
             self.tree.insert(
-                "", "end", iid=str(index),
-                text=f"◆  {path.name}" if is_site else f"▸  {path.name}",
-                values=("場域資料夾" if is_site else "資料夾",),
-                tags=("site" if is_site else "folder",),
+                "", "end", iid=str(index), text=f"{mark}  {path.name}",
+                values=(label,), tags=(kind,),
             )
         self.up_button.state(["disabled"] if target.parent == target else ["!disabled"])
-        sites = sum(1 for _path, is_site in entries if is_site)
-        self.status_var.set(
-            f"{target}｜{len(entries)} 個資料夾，其中 {sites} 個場域資料夾"
-            if entries else f"{target}｜沒有子資料夾"
-        )
+        sites = sum(1 for _path, kind in entries if kind == "site")
+        summary = f"{target}｜{len(folders)} 個資料夾，其中 {sites} 個場域資料夾"
+        if zips:
+            summary += f"；{len(zips)} 個建圖 ZIP"
+        self.status_var.set(summary if entries else f"{target}｜沒有子資料夾")
         chosen = next(
             (str(index) for index, (path, _site) in enumerate(entries) if path == select),
             None,
@@ -251,19 +273,78 @@ class AddMapDialog(tk.Toplevel):
 
     def _on_select(self, _event=None) -> None:
         path = self._selected_path()
+        if path is not None and path.suffix.lower() == ".zip" and path.is_file():
+            self.unzip(path)
+            return
         self.show_preview(path if path is not None else self.current_dir)
         if path is not None:
             self._import_selected()
 
     def _on_open(self, _event=None) -> str:
         path = self._selected_path()
-        if path is not None:
+        if path is not None and path.suffix.lower() == ".zip" and path.is_file():
+            self.unzip(path)
+        elif path is not None:
             self.navigate(path)
         return "break"
 
+    # ---- 建圖 ZIP ----------------------------------------------------------------
+    def unzip(self, archive: Path) -> None:
+        """Unpack off the Tk thread, then preview (and auto-import) the extracted folder."""
+        if self._unzipping is not None:
+            return
+        self._unzipping = archive
+        for child in self.files_frame.winfo_children():
+            child.destroy()
+        self.preview = None
+        self._set_badge("… 解壓縮中，請稍候", STATE_WAITING)
+        self.name_var.set(archive.name)
+        self.meta_var.set(f"解壓縮到 {archive.parent}")
+        self._set_error("")
+        self.status_var.set(f"解壓縮 {archive.name} 中…（數百 MB 約需十幾秒）")
+        outcome: list[object] = []
+
+        def worker() -> None:
+            try:
+                outcome.append(extract_site_zip(archive))
+            except Exception as exc:  # shown to the operator, never raised into Tk
+                outcome.append(exc)
+
+        threading.Thread(target=worker, name="site-zip-extract", daemon=True).start()
+        self.after(100, lambda: self._poll_unzip(outcome))
+
+    def _poll_unzip(self, outcome: list[object]) -> None:
+        if not self.winfo_exists():
+            return
+        if not outcome:
+            self.after(100, lambda: self._poll_unzip(outcome))
+            return
+        archive, self._unzipping = self._unzipping, None
+        result = outcome[0]
+        if isinstance(result, Exception):
+            self._set_badge("✕ 無法解壓縮", STATE_BLOCKED)
+            self._set_error(str(result))
+            self.status_var.set(f"{archive.name if archive else 'ZIP'} 解壓縮失敗")
+            return
+        assert isinstance(result, Path)
+        self.navigate(result.parent, select=result)
+        self.status_var.set(f"已解壓縮到 {result}")
+        row = next(
+            (str(index) for index, (path, _kind) in enumerate(self._entries) if path == result),
+            None,
+        )
+        if row is not None:
+            # Same path as clicking the folder: <<TreeviewSelect>> previews and imports.
+            self.tree.selection_set(row)
+        else:
+            self.show_preview(result)
+            self._import_selected()
+
     def _go_typed_path(self, _event=None) -> str:
         typed = Path(self.path_var.get().strip()).expanduser()
-        if typed.is_dir():
+        if typed.is_file() and typed.suffix.lower() == ".zip":
+            self.unzip(typed)
+        elif typed.is_dir():
             self.navigate(typed)
             if self.current_dir == typed.resolve():
                 self._import_selected()

@@ -65,7 +65,9 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _write_site_package(root: Path, *, reference_name: str = "ref-a.jpg") -> Path:
+def _write_site_package(
+    root: Path, *, reference_name: str = "ref-a.jpg", bank_dim: int = 16384
+) -> Path:
     # Mirror the workspace markers used by tests of already-installed profiles.
     for name in ("控制介面程式", "定位演算法", "地圖檔"):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -96,7 +98,8 @@ def _write_site_package(root: Path, *, reference_name: str = "ref-a.jpg") -> Pat
     }) + "\n", encoding="utf-8")
     (package / "references.jsonl").write_text("{}\n", encoding="utf-8")
     (package / "names.json").write_text('["session/ref-a.jpg"]', encoding="utf-8")
-    np.save(package / "bank.npy", np.ones((1, 2), dtype=np.float32))
+    # The live provider queries with BoQ, so an importable bank is 16384-d.
+    np.save(package / "bank.npy", np.ones((1, bank_dim), dtype=np.float32))
     (package / "direct_bundle.json").write_text(json.dumps({
         "schema": "direct-localization-bundle/v1",
         "map_revision_id": "test-yard",
@@ -240,6 +243,124 @@ def test_site_package_is_validated_and_imported_atomically(tmp_path: Path) -> No
     assert profile.flight is not None
     assert profile.flight.approved is False
     assert profile.flight.route_clearance_approved is False
+
+
+def test_mapping_side_megaloc_bank_is_rebuilt_as_boq_on_import(tmp_path: Path) -> None:
+    """建圖端 exports MegaLoc (8448-d); the live provider can only query BoQ."""
+    package = _write_site_package(
+        tmp_path / "source", reference_name="session/ref-a.jpg", bank_dim=8448
+    )
+    source_files = sorted(p.relative_to(package) for p in package.rglob("*"))
+    workspace = tmp_path / "workspace"
+    for name in ("控制介面程式", "地圖檔", "定位演算法/deploy_code/sfm_direct_deploy"):
+        (workspace / name).mkdir(parents=True)
+    managed = workspace / "地圖檔/場域"
+    calls = []
+
+    def fake_extract(images: list[Path], output: Path) -> int:
+        calls.append([image.relative_to(images[0].parents[1]) for image in images])
+        np.save(output, np.full((len(images), 16384), 0.5, dtype=np.float32))
+        return len(images)
+
+    provider = LocalSitePackageProvider(
+        managed, profile_loader=_profile_loader, bank_extractor=fake_extract
+    )
+    imported = provider.import_folder(package)
+
+    installed = imported.profile_path.parent
+    bundle = json.loads((installed / "direct_bundle.json").read_text(encoding="utf-8"))
+    assert calls == [[Path("session/ref-a.jpg")]]
+    assert bundle["reference_bank"] == {
+        "name": "sideview-boq",
+        "descriptors": "boq_references_sideview.npy",
+        "names": "boq_references_sideview.names.json",
+    }
+    assert not (installed / "bank.npy").exists()
+    assert not (installed / "names.json").exists()
+    assert np.load(installed / "boq_references_sideview.npy").shape == (1, 16384)
+    runtime = json.loads((installed / "direct_runtime_profile.json").read_text(encoding="utf-8"))
+    assert runtime["schema"] == "direct-deployment-profile/v1"
+    profile = load_site_profile(imported.profile_path)
+    assert inspect_direct_bundle(
+        profile.localization_bundle, profile.asset_sha256.localization_bundle
+    ) == ("session/ref-a.jpg",)
+    assert profile.asset_sha256.localizer_profile == _sha(installed / "direct_runtime_profile.json")
+    # The operator's own copy of the delivery is never rewritten.
+    assert sorted(p.relative_to(package) for p in package.rglob("*")) == source_files
+
+    again = provider.import_folder(package)
+    assert again.already_present is True
+    assert len(calls) == 1
+
+
+def _zip(path: Path, members: dict[str, bytes], *, symlink: str | None = None) -> Path:
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as bundle:
+        for name, data in members.items():
+            bundle.writestr(name, data)
+        if symlink is not None:
+            info = zipfile.ZipInfo(symlink)
+            info.external_attr = (0o120777 << 16)
+            bundle.writestr(info, "/etc/passwd")
+    return path
+
+
+def test_site_zip_unpacks_next_to_itself_without_reusing_old_folders(tmp_path: Path) -> None:
+    archive = _zip(tmp_path / "yard.zip", {
+        "yard/site_profile.json": b"{}", "yard/map/map.ply": b"ply",
+    })
+    first = local_assets.extract_site_zip(archive)
+    assert first == tmp_path / "yard"
+    assert (first / "map/map.ply").read_bytes() == b"ply"
+    # A second delivery with the same name never overwrites the first.
+    second = local_assets.extract_site_zip(archive)
+    assert second == tmp_path / "yard (2)"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["yard", "yard (2)", "yard.zip"]
+
+
+@pytest.mark.parametrize(
+    ("members", "symlink", "message"),
+    [
+        ({"yard/site_profile.json": b"{}", "yard/../evil": b"x"}, None, "不安全的路徑"),
+        ({"/abs/site_profile.json": b"{}"}, None, "不安全的路徑"),
+        ({"yard/site_profile.json": b"{}"}, "yard/link", "symlink"),
+        ({"a/site_profile.json": b"{}", "b/x": b"x"}, None, "不是建圖端匯出的場域 ZIP"),
+        ({"yard/map.ply": b"ply"}, None, "不是建圖端匯出的場域 ZIP"),
+    ],
+)
+def test_site_zip_refuses_unsafe_or_foreign_archives(
+    tmp_path: Path, members: dict[str, bytes], symlink: str | None, message: str
+) -> None:
+    archive = _zip(tmp_path / "bad.zip", members, symlink=symlink)
+    with pytest.raises(ValueError, match=message):
+        local_assets.extract_site_zip(archive)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["bad.zip"]
+
+
+def test_site_zip_reports_a_truncated_copy(tmp_path: Path) -> None:
+    archive = tmp_path / "cut.zip"
+    archive.write_bytes(b"PK\x03\x04 not a whole archive")
+    with pytest.raises(ValueError, match="未複製完整"):
+        local_assets.extract_site_zip(archive)
+
+
+def test_bank_conversion_refuses_a_tampered_source(tmp_path: Path) -> None:
+    package = _write_site_package(
+        tmp_path / "source", reference_name="session/ref-a.jpg", bank_dim=8448
+    )
+    (package / "keyframes/images/session/ref-a.jpg").write_bytes(b"corrupted")
+    managed = tmp_path / "workspace/地圖檔/場域"
+
+    def must_not_run(_images: list[Path], _output: Path) -> int:
+        raise AssertionError("conversion ran on an unverified source")
+
+    provider = LocalSitePackageProvider(
+        managed, profile_loader=_profile_loader, bank_extractor=must_not_run
+    )
+    with pytest.raises(ValueError, match="reference image digest mismatch"):
+        provider.import_folder(package)
+    assert not (managed / "test-yard").exists()
 
 
 def test_ply_digest_uniquely_matches_an_imported_site(tmp_path: Path) -> None:

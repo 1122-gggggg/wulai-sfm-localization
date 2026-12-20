@@ -1336,7 +1336,7 @@ class App(Gtk.Window):
         view_header.pack_start(self.use_map_button, False, False, 0)
 
         self.export_button = Gtk.Button(label="匯出場域 ZIP")
-        self.export_button.set_tooltip_text("產生搬到另一台定位電腦的壓縮包；解壓後用「＋新增地圖」匯入")
+        self.export_button.set_tooltip_text("產生搬到另一台定位電腦的壓縮包；在定位端「＋新增地圖」直接點選它即可匯入")
         self.export_button.set_no_show_all(True)
         self.export_button.connect("clicked", self.export_current_map)
         view_header.pack_start(self.export_button, False, False, 0)
@@ -1550,7 +1550,7 @@ class App(Gtk.Window):
              "選好已確認的地圖與新的飛行影片，按「開始巡航定位」，完成後即可看到定位覆蓋率與飛行航跡。"),
             ("第四步：匯出給其他電腦（需要時）",
              "若要把地圖搬到另一台電腦使用：\n"
-             "• 原始版：地圖確認後按「匯出場域 ZIP」，把產出的 ZIP 複製到目標電腦解壓縮即可。\n"
+             "• 原始版：地圖確認後按「匯出場域 ZIP」，把產出的 ZIP 複製到定位電腦，在「＋新增地圖」直接點選即可。\n"
              "• MoGe-3 版：按「開啟輸出資料夾」，複製裡面的 localization/bundle 資料夾。"),
         ]), Gtk.Label(label="四步上手"))
 
@@ -2848,7 +2848,7 @@ class App(Gtk.Window):
         dialog.format_secondary_text(
             f"輸出檔案：{archive.name}\n\n"
             f"內含項目：\n• 場域設定與 3D 主地圖{dense}\n• 巡航定位模型與關鍵影格資料\n\n"
-            "不會包含原始影片。產生完成後，只要把這個 ZIP 檔複製到另一台電腦解壓縮並匯入即可。"
+            "不會包含原始影片。產生完成後，把這個 ZIP 檔複製到定位電腦，在「＋新增地圖」直接點選即可匯入。"
         )
         answer = dialog.run()
         dialog.destroy()
@@ -2930,10 +2930,10 @@ class App(Gtk.Window):
                 self.file_store.append([row["label"], row["path"], row["size"]])
             if rows:
                 path = Path(rows[0]["path"])
-                action = "把這個 ZIP 複製到另一台電腦並解壓縮" if path.is_file() else "複製整個資料夾到另一台電腦"
+                action = "把這個 ZIP 複製到定位電腦（不必解壓縮）" if path.is_file() else "複製整個資料夾到定位電腦"
                 self.transfer_hint.set_text(
                     f"✓ 場域交付檔已準備好：{path.name}\n"
-                    f"下一步：{action}，再於定位端系統按「＋新增地圖」選取解壓後的資料夾即可。"
+                    f"下一步：{action}，再於定位端系統按「＋新增地圖」點選它即可。"
                 )
                 self.transfer_box.show()
                 self.result_stack.set_visible_child_name("files")

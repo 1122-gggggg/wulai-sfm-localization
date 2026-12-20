@@ -514,6 +514,63 @@ def _preview_file(label: str, path: Path | None, root: Path) -> SiteFolderFile:
     return SiteFolderFile(label, path, size)
 
 
+_ZIP_FREE_SPACE_MARGIN = 1 << 30
+
+
+def extract_site_zip(archive: str | Path) -> Path:
+    """Unpack a 建圖端 site ZIP next to itself; return the extracted site folder.
+
+    The archive must hold one top-level folder containing site_profile.json.
+    Members that would leave that folder, and symlinks, are refused. An earlier
+    extraction is never reused or overwritten: a fresh sibling name is chosen.
+    """
+    import stat
+    import zipfile
+    from pathlib import PurePosixPath
+
+    archive = Path(archive).expanduser().resolve()
+    try:
+        bundle = zipfile.ZipFile(archive)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise ValueError(f"無法開啟 ZIP（檔案可能損壞或未複製完整）：{archive.name}") from exc
+    with bundle:
+        members = bundle.infolist()
+        tops = set()
+        for member in members:
+            parts = PurePosixPath(member.filename).parts
+            if (not parts or member.filename.startswith("/") or "\\" in member.filename
+                    or ".." in parts):
+                raise ValueError(f"ZIP 內含不安全的路徑，拒絕解壓縮：{member.filename}")
+            if stat.S_ISLNK(member.external_attr >> 16):
+                raise ValueError(f"ZIP 內含捷徑（symlink），拒絕解壓縮：{member.filename}")
+            tops.add(parts[0])
+        top = next(iter(tops)) if len(tops) == 1 else ""
+        if not top or f"{top}/site_profile.json" not in bundle.namelist():
+            raise ValueError(
+                f"{archive.name} 不是建圖端匯出的場域 ZIP"
+                "（應只含一個資料夾，裡面有 site_profile.json）"
+            )
+        needed = sum(member.file_size for member in members)
+        free = shutil.disk_usage(archive.parent).free
+        if needed + _ZIP_FREE_SPACE_MARGIN > free:
+            raise ValueError(
+                f"硬碟空間不足：解壓縮需要 {needed / 1e9:.1f} GB，"
+                f"{archive.parent} 只剩 {free / 1e9:.1f} GB"
+            )
+        destination = archive.parent / top
+        suffix = 2
+        while destination.exists() or destination.is_symlink():
+            destination = archive.parent / f"{top} ({suffix})"
+            suffix += 1
+        staging = Path(tempfile.mkdtemp(prefix=f".{top}-unzip-", dir=archive.parent))
+        try:
+            bundle.extractall(staging)
+            os.replace(staging / top, destination)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+    return destination
+
+
 def preview_site_folder(folder: str | Path) -> SiteFolderPreview:
     """Report what a mapping-output folder declares and which required files exist."""
     root = Path(folder).expanduser().resolve()
@@ -955,6 +1012,7 @@ def _run_deploy_inspector(
     arguments: tuple[str, ...] = (),
     *,
     deploy_package: str = "sfm_glomap_deploy",
+    timeout_s: float = 120.0,
 ) -> object:
     """Run production asset code without mutating the UI process import path."""
     deploy = _DEPLOY_CODE_ROOT / deploy_package
@@ -972,7 +1030,7 @@ def _run_deploy_inspector(
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
             text=True,
             capture_output=True,
-            timeout=120.0,
+            timeout=timeout_s,
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
@@ -1046,6 +1104,116 @@ def load_direct_runtime_profile(path: Path) -> dict:
         return profile
     except Exception as exc:
         raise ValueError(f"invalid direct runtime profile {path}: {exc}") from exc
+
+
+# The live provider retrieves with BoQ (16384-d). 建圖端 (mapping/) exports a
+# MegaLoc bank (8448-d); querying it raises "descriptor dimensions disagree" on
+# every frame, so the importer rebuilds the bank from the bundle's keyframes.
+BOQ_DESCRIPTOR_DIM = 16384
+BOQ_REFERENCE_BANK = {
+    "name": "sideview-boq",
+    "descriptors": "boq_references_sideview.npy",
+    "names": "boq_references_sideview.names.json",
+}
+
+
+def reference_bank_dim(path: Path) -> int | None:
+    """Descriptor width of a .npy bank, read from its header only."""
+    import numpy as np
+
+    rows = np.load(path, mmap_mode="r", allow_pickle=False)
+    return int(rows.shape[1]) if rows.ndim == 2 else None
+
+
+def extract_boq_reference_bank(image_paths: list[Path], output: Path) -> int:
+    """Write the BoQ bank of ``image_paths`` (in order) to ``output``; return its rows."""
+    listing = output.with_name(output.name + ".images.json")
+    listing.write_text(json.dumps([str(path) for path in image_paths]), encoding="utf-8")
+    expression = (
+        "import json,sys; import numpy as np; from boq_extractor import BoQExtractor; "
+        "paths=json.loads(open(sys.argv[1], encoding='utf-8').read()); "
+        "bank=BoQExtractor().extract_bank(paths); "
+        "np.save(sys.argv[2], bank.astype(np.float32)); "
+        f"print({_DEPLOY_RESULT_PREFIX!r}+json.dumps(int(bank.shape[0])))"
+    )
+    try:
+        rows = _run_deploy_inspector(
+            listing,
+            expression,
+            (str(output.resolve()),),
+            deploy_package="sfm_direct_deploy",
+            timeout_s=1800.0,
+        )
+    except ValueError as exc:
+        raise ValueError(f"檢索特徵轉換（BoQ）失敗：{exc}") from exc
+    finally:
+        listing.unlink(missing_ok=True)
+    if rows != len(image_paths):
+        raise ValueError(f"檢索特徵轉換（BoQ）筆數不符：{rows} != {len(image_paths)}")
+    return int(rows)
+
+
+def _bundle_reference_bank(bundle: Path) -> tuple[dict, Path, Path]:
+    raw = _json(bundle)
+    bank = raw.get("reference_bank")
+    if not isinstance(bank, dict):
+        raise ValueError(f"direct bundle reference_bank must be an object: {bundle}")
+    base = bundle.parent
+    return (
+        raw,
+        Path(os.path.normpath(base / str(bank.get("descriptors")))),
+        Path(os.path.normpath(base / str(bank.get("names")))),
+    )
+
+
+def bundle_needs_boq_bank(bundle: Path) -> bool:
+    """True when the bundle's retrieval bank cannot be queried by the live BoQ model."""
+    _raw, descriptors, _names = _bundle_reference_bank(bundle)
+    return reference_bank_dim(descriptors) != BOQ_DESCRIPTOR_DIM
+
+
+def _upgrade_reference_bank(
+    bundle: Path,
+    localizer_profile: Path,
+    extract: Callable[[list[Path], Path], int],
+) -> None:
+    """Replace the bundle's bank with a BoQ bank built from the same reference images."""
+    raw, descriptors, names_path = _bundle_reference_bank(bundle)
+    base = bundle.parent
+    names = json.loads(names_path.read_text(encoding="utf-8"))
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ValueError(f"reference bank names must be a list of strings: {names_path}")
+    images_root = _package_asset_path(base.parent, base, raw.get("keyframes_images_root"))
+    new_descriptors = base / BOQ_REFERENCE_BANK["descriptors"]
+    new_names = base / BOQ_REFERENCE_BANK["names"]
+    extract([images_root / name for name in names], new_descriptors)
+    if new_names != names_path:
+        shutil.copyfile(names_path, new_names)
+    replaced = {descriptors: new_descriptors, names_path: new_names}
+    files = []
+    for entry in raw.get("files") or []:
+        target = replaced.get(Path(os.path.normpath(base / str(entry.get("path")))))
+        if target is None:
+            files.append(entry)
+            continue
+        files.append({
+            "path": target.name,
+            "sha256": _sha256(target),
+            "size_bytes": target.stat().st_size,
+        })
+    for old, new in replaced.items():
+        if old != new:
+            old.unlink()
+    raw["reference_bank"] = dict(BOQ_REFERENCE_BANK)
+    raw["files"] = files
+    bundle.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    profile = _json(localizer_profile)
+    reloc = profile.get("reloc")
+    if isinstance(reloc, dict):
+        reloc["reference_bank"] = BOQ_REFERENCE_BANK["name"]
+    localizer_profile.write_text(
+        json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def _validate_site_package_profile(profile: SiteProfile) -> None:
@@ -1192,10 +1360,12 @@ class LocalSitePackageProvider:
         *,
         bundle_inspector: Callable[[Path, str], tuple[str, ...]] = inspect_direct_bundle,
         profile_loader: Callable[[Path], dict] = load_direct_runtime_profile,
+        bank_extractor: Callable[[list[Path], Path], int] = extract_boq_reference_bank,
     ):
         self.managed_root = Path(managed_root).expanduser().resolve()
         self.bundle_inspector = bundle_inspector
         self.profile_loader = profile_loader
+        self.bank_extractor = bank_extractor
 
     def validate_folder(self, folder: str | Path) -> ValidatedSitePackage:
         return self._validate_profile(_read_site_package_profile(folder))
@@ -1232,11 +1402,19 @@ class LocalSitePackageProvider:
     ) -> ImportedSite:
         destination = self.managed_root / source_profile.site_id
         existing = destination / "site_profile.json"
+        needs_boq_bank = bundle_needs_boq_bank(source_profile.localization_bundle)
         if existing.is_file():
             report = self._validate_profile(source_profile)
             loaded = load_site_profile(existing)
+            # A converted import keeps every other digest of its source; the
+            # bundle and runtime profile differ only by the rebuilt BoQ bank.
+            converted = needs_boq_bank and not bundle_needs_boq_bank(
+                loaded.localization_bundle
+            )
+            skipped = {"localization_bundle", "localizer_profile"} if converted else set()
             expected = {
                 check.key: check.sha256 for check in report.checks
+                if check.key not in skipped
             }
             actual = {
                 key: getattr(loaded.asset_sha256, key) for key in expected
@@ -1248,8 +1426,13 @@ class LocalSitePackageProvider:
                 raise ValueError(
                     f"managed site {report.site_id!r} already exists with different assets"
                 )
-            self.bundle_inspector(loaded.localization_bundle, expected["localization_bundle"])
+            bundle_sha256 = loaded.asset_sha256.localization_bundle
+            assert bundle_sha256 is not None
+            self.bundle_inspector(loaded.localization_bundle, bundle_sha256)
             return ImportedSite(existing, source_profile.site_id, already_present=True)
+        if needs_boq_bank:
+            # Prove the source is intact before rewriting the digests that vouch for it.
+            self._validate_profile(source_profile)
         paths, directories = _site_package_contents(source_profile)
         root = source_profile.source.parent
         workspace = workspace_from_file(self.managed_root)
@@ -1268,6 +1451,12 @@ class LocalSitePackageProvider:
                 key: getattr(source_profile, key).relative_to(root).as_posix()
                 for key, _label in _REQUIRED_ASSETS
             }
+            if needs_boq_bank:
+                _upgrade_reference_bank(
+                    staging / relative["localization_bundle"],
+                    staging / relative["localizer_profile"],
+                    self.bank_extractor,
+                )
             coordinate = source_profile.coordinate_frame
             camera = source_profile.query_camera
             assert coordinate is not None and camera is not None
@@ -1290,7 +1479,11 @@ class LocalSitePackageProvider:
                     "units": coordinate.units,
                 },
                 "asset_sha256": {
-                    key: getattr(source_profile.asset_sha256, key)
+                    key: (
+                        _sha256(staging / relative[key])
+                        if needs_boq_bank and key in ("localization_bundle", "localizer_profile")
+                        else getattr(source_profile.asset_sha256, key)
+                    )
                     for key, _label in _REQUIRED_ASSETS
                 },
                 "hardware_approval": None,
