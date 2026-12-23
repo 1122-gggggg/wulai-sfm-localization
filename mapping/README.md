@@ -113,4 +113,4 @@ Windows 的引擎與模型安裝在 WSL2 Ubuntu 內，視窗透過 WSLg 顯示�
 - 原始版技術細節（流程、參數、限制、驗證）：[`docs/原始版技術說明.md`](docs/原始版技術說明.md)
 - 冒煙測試：[`SMOKE.md`](SMOKE.md)
 
-授權：本倉庫 MIT（見 `LICENSE`）；第三方見 `NOTICE`。
+授權：本倉庫 MIT（見 `LICENSE`）；第三方見 `NOTICE`。部分模型權重（VGGSfM、Pi3、Doppelgangers++）上游標示僅限非商業用途，商業使用前請先確認各權重的授權。

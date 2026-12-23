@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -195,3 +200,62 @@ def test_importing_a_broken_zip_reports_the_file(tmp_path: Path) -> None:
     archive.write_bytes(b"not a zip")
     with pytest.raises(MODULE.SelectionError, match="broken.zip"):
         MODULE.import_site_zip(ROOT, archive)
+
+
+def test_ctrl_c_lets_the_operator_window_finish_its_landing(tmp_path: Path) -> None:
+    launcher = tmp_path / "控制介面程式/影片模擬串流/啟動.sh"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, signal, sys, time\n"
+        "def land(*_):\n"
+        "    time.sleep(1.0)\n"
+        "    pathlib.Path('landed').touch()\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGINT, land)\n"
+        "pathlib.Path('ready').touch()\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+    code = (
+        "import importlib.util, pathlib, sys\n"
+        "spec = importlib.util.spec_from_file_location('selector', sys.argv[1])\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "root = pathlib.Path(sys.argv[2])\n"
+        "module.launch(root, root / 'profile.json', root / 'video.mp4', dry_run=False)\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", code, str(SCRIPT), str(tmp_path)], start_new_session=True
+    )
+    deadline = time.monotonic() + 20
+    while not (tmp_path / "ready").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    os.killpg(process.pid, signal.SIGINT)  # what Ctrl-C in the terminal does
+    assert process.wait(timeout=20) == 0
+    assert (tmp_path / "landed").exists()
+
+
+@pytest.mark.parametrize(("matches", "expected"), [(0, MODULE.MODE_LOCALIZE), (1, None), (2, None)])
+def test_mode_is_only_assumed_when_no_expansion_package_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, matches: int, expected: str | None
+) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video")
+    profile = SimpleNamespace(
+        site_id="a", map_ply=tmp_path / "map.ply", asset_sha256=SimpleNamespace(map_ply="same")
+    )
+    path = tmp_path / "site_profile.json"
+    seen: list[str | None] = []
+    monkeypatch.setattr(MODULE, "discover_profiles", lambda _root: [(path, profile)])
+    monkeypatch.setattr(MODULE, "discover_expansion_profiles", lambda _root: [(path, profile)] * matches)
+    monkeypatch.setattr(MODULE, "load_profile", lambda _path: profile)
+
+    def resolve(_root, selected, chosen, mode, *, explicit):
+        seen.append(mode)
+        return selected, chosen
+
+    monkeypatch.setattr(MODULE, "resolve_mode_profile", resolve)
+    MODULE.select_inputs(tmp_path, video_path=video)
+    assert seen == [expected]

@@ -26,8 +26,8 @@ H.264 Main、5 Mb/s、280 ms、0% 丟包；`ANAFI_LINK_PRESET` 可選
 
 - **純定位（原始版本）**：使用該 PLY 對應的原 profile。
 - **定位＋擴圖（擴圖版本）**：換成 `地圖檔/場域/<場域>/releases/` 內、
-  地圖 PLY SHA-256 相同且 `online_workmap.enabled=true` 的場域包。找不到或有多個時
-  此選項停用並顯示原因，不會靜默退回純定位。
+  地圖 PLY SHA-256 相同且 `online_workmap.enabled=true` 的場域包。有多個時
+  此選項停用並顯示原因，不會靜默退回純定位；完全沒有時不跳視窗，直接用純定位。
 
 用 `--site-profile`（或 `--map <JSON>`）時不跳視窗，模式由該 profile 決定；
 與 `--mode` 衝突時拒絕啟動。啟動後使用同一個介面、同一套 BOOT／LOST／凍幀與飛行

@@ -7,10 +7,10 @@ import argparse
 import json
 import os
 import shutil
-import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import NoReturn
 
 
 class SelectionError(RuntimeError):
@@ -400,9 +400,11 @@ def select_inputs(
         profile_path = profiles[0][0] if len(profiles) == 1 else choose_site(root, profiles)
         chosen = load_profile(profile_path)
         video_path = video_path or matching_video(root, chosen)
-        try:
-            expansion_profile_for(root, chosen)
-        except SelectionError:
+        map_sha = chosen.asset_sha256.map_ply
+        if not any(
+            candidate.asset_sha256.map_ply == map_sha
+            for _path, candidate in discover_expansion_profiles(root)
+        ):
             mode = mode or MODE_LOCALIZE  # nothing to choose between
     selected_profile, profile = (
         (profile_path.expanduser().resolve(), load_profile(profile_path))
@@ -428,7 +430,7 @@ def select_inputs(
     return selected_profile, profile.map_ply.resolve(), video_path
 
 
-def launch(root: Path, profile_path: Path, video_path: Path, *, dry_run: bool) -> int:
+def launch(root: Path, profile_path: Path, video_path: Path, *, dry_run: bool) -> NoReturn:
     launcher = root / "控制介面程式/影片模擬串流/啟動.sh"
     python_bin = python_executable()
     env = os.environ.copy()
@@ -444,7 +446,11 @@ def launch(root: Path, profile_path: Path, video_path: Path, *, dry_run: bool) -
     )
     if dry_run:
         env["SFM_LAUNCH_DRY_RUN"] = "1"
-    return subprocess.run([str(launcher)], cwd=root, env=env, check=False).returncode
+    # Become the launcher instead of waiting for it: the window can be switched to a real
+    # aircraft, and on Ctrl-C a waiting Python parent kills its child 0.25 s into the landing.
+    sys.stdout.flush()
+    os.chdir(root)
+    os.execve(launcher, [str(launcher)], env)
 
 
 def main() -> int:
@@ -472,7 +478,7 @@ def main() -> int:
         print(f"[選擇介面] site_profile={profile_path}")
         print(f"[選擇介面] map={selected_map}")
         print(f"[選擇介面] video={video_path}")
-        return launch(root, profile_path, video_path, dry_run=args.dry_run)
+        launch(root, profile_path, video_path, dry_run=args.dry_run)
     except SelectionError as exc:
         print(f"[選擇介面] ERROR: {exc}", file=sys.stderr)
         return 1

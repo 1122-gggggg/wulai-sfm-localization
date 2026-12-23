@@ -361,7 +361,8 @@ def cmd_export_site(args: argparse.Namespace) -> int:
         query = load_calibration(args.query_intrinsics) if args.query_intrinsics else None
         site_id = args.site_id or site_id_for(args.run, args.display_name, query)
         site = export_site(args.run, args.out, site_id=site_id, display_name=args.display_name or site_id,
-                           release_id=args.release_id or f"{site_id}_{datetime.date.today():%Y%m%d}",
+                           release_id=args.release_id or (f"{site_id}_{datetime.date.today():%Y%m%d}" if args.site_id
+                                                          else site_id),  # stable: the ID names the content
                            zip_output=args.zip_output, zip_name=args.zip_name, replace=args.replace,
                            query_calibration=query)
     except (ValueError, OSError) as error:

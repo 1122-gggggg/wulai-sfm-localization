@@ -198,7 +198,10 @@ def derive_gravity_alignment(rotations: np.ndarray) -> tuple[np.ndarray, dict]:
     eigenvalues, eigenvectors = np.linalg.eigh(scatter)
     # Without a unique smallest eigenvalue the right axes do not determine
     # a gravity direction, even if one arbitrary solution has zero residual.
-    if eigenvalues[1] - eigenvalues[0] <= np.finfo(scatter.dtype).eps * eigenvalues[-1]:
+    # Real footage flown one way spreads its headings by 0.7-2 degrees and put "up" 5-14 degrees off;
+    # from 6 degrees on it was within 2.
+    if (eigenvalues[1] < len(right) * math.sin(math.radians(5.0)) ** 2
+            or eigenvalues[1] - eigenvalues[0] <= np.finfo(scatter.dtype).eps * eigenvalues[-1]):
         raise ValueError("camera orientations do not determine a unique gravity axis; capture more varied headings")
     gravity = eigenvectors[:, 0] / np.linalg.norm(eigenvectors[:, 0])
     agreement = float(np.mean(down @ gravity))

@@ -130,6 +130,31 @@ def test_gravity_recovers_down() -> None:
     assert -rotation[2][1] > 0.99  # anti-gravity points -Y in this synthetic world
 
 
+def test_footage_flown_one_way_does_not_determine_up() -> None:
+    rng = np.random.default_rng(3)
+    rotations = []
+    for yaw, roll in zip(np.radians(rng.normal(0, 1.5, 200)), np.radians(rng.normal(0, 0.5, 200))):
+        z = np.array([math.sin(yaw), 0.3, math.cos(yaw)])
+        z /= np.linalg.norm(z)
+        x = np.cross([math.sin(roll), 1.0, 0.0], z)
+        x /= np.linalg.norm(x)
+        rotations.append(np.stack([x, np.cross(z, x), z]))
+    with pytest.raises(ValueError, match="gravity axis"):
+        export.derive_gravity_alignment(np.asarray(rotations))
+
+
+def test_exporting_again_later_gives_the_same_map(tmp_path: Path) -> None:
+    from acam import cli
+
+    run = _synthetic_run(tmp_path)
+    frames = []
+    for turn in "ab":
+        assert cli.main(["export-site", str(run), "--out", str(tmp_path / turn), "--display-name", "River"]) == 0
+        site, = (tmp_path / turn).iterdir()
+        frames.append(json.loads((site / "localization/direct_bundle.json").read_text())["coordinate_frame_id"])
+    assert frames[0] == frames[1] == f"{site.name}_{export.frame_digest(site / 'model')[:12]}"
+
+
 def test_export_site_validates_against_localization_repo(tmp_path: Path) -> None:
     wulai = Path(__file__).resolve().parents[2]  # 定位端就是同一個 repo 的根目錄
     if not (wulai / "定位演算法/deploy_code/sfm_direct_deploy/direct_map.py").exists():

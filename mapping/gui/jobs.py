@@ -638,8 +638,8 @@ def map_output_status(out_raw: str, name_raw: str) -> str | None:
     result_dir is out/name with no uniqueness, and the engine resumes from
     existing caches. A same-name rerun with different videos would silently
     reuse the old map, so a fresh task must pick another name (or the old
-    folder must be deleted first). Partial failed runs without a report are
-    still allowed so the engine can resume them.
+    folder must be deleted first). Unfinished runs continue with 續跑, which
+    does not ask here.
     """
     base = Path(out_raw or "").expanduser() / safe_name(name_raw or "site", "site")
     if not base.is_dir():
@@ -655,6 +655,8 @@ def map_output_status(out_raw: str, name_raw: str) -> str | None:
     for marker in ("MAP_REPORT.md", "map/sparse_rgb.ply", "pipeline_receipt.json"):
         if (base / marker).exists():
             return f"「{base.name}」已有建圖輸出（{marker}）：換個任務名稱，或刪掉 {base} 再跑"
+    if (base / "run/receipts/direct_preprocessing.json").is_file():  # the engine would reuse the earlier videos
+        return f"「{base.name}」已有做到一半的建圖：要接續請在任務列表按「續跑」，要用新的影片請換個任務名稱"
     return None
 
 
@@ -1914,9 +1916,10 @@ def is_wsl() -> bool:
 
 def windows_folders() -> list[Path]:
     """The Windows folders a WSL user keeps videos and ZIPs in (drag and drop does not cross into WSLg)."""
-    return [path for name in ("Downloads", "Desktop", "Videos")
-            for path in Path("/mnt/c/Users").glob(f"*/{name}")
-            if path.parent.name not in ("Public", "Default") and path.is_dir()]
+    # os.path.isdir: Windows refuses to list some profiles, and Path.is_dir would raise.
+    return [profile / name for name in ("Downloads", "Desktop", "Videos")
+            for profile in Path("/mnt/c/Users").glob("*")
+            if profile.name not in ("Public", "Default", "Default User", "All Users") and os.path.isdir(profile / name)]
 
 
 def wsl_open_command(path: Path) -> list[str] | None:

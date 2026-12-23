@@ -178,6 +178,8 @@ def diagnose_items() -> dict:
 
         tk = _jobs.toolkit()
         missing = [str(path) for path in load_paths().required_files().values() if not path.exists()]
+        if not missing and not _jobs.find_engine_python():
+            missing = ["可執行建圖引擎的 Python 環境（third_party/envs/engine）"]
         moge_missing = [
             str(tk / item)
             for item in ("envs/gluemap/bin/python", "envs/moge/bin/python", "envs/mvs/bin/python", "weights")

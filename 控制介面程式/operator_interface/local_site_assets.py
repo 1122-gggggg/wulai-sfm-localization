@@ -532,10 +532,11 @@ _ZIP_FREE_SPACE_MARGIN = 1 << 30
 def download_folders() -> list[Path]:
     """Where a ZIP copied to this computer usually is; under WSL the browser saves to the Windows profile."""
     windows = [
-        path for path in Path("/mnt/c/Users").glob("*/Downloads")
-        if path.parent.name not in ("Public", "Default")
+        profile / "Downloads" for profile in Path("/mnt/c/Users").glob("*")
+        if profile.name not in ("Public", "Default", "Default User", "All Users")
     ]
-    return [path for path in (*windows, Path.home() / "下載", Path.home() / "Downloads") if path.is_dir()]
+    # os.path.isdir: Windows refuses to list some profiles, and Path.is_dir would raise.
+    return [path for path in (*windows, Path.home() / "下載", Path.home() / "Downloads") if os.path.isdir(path)]
 
 
 def extract_site_zip(archive: str | Path) -> Path:
@@ -547,6 +548,7 @@ def extract_site_zip(archive: str | Path) -> Path:
     """
     import stat
     import zipfile
+    import zlib
     from pathlib import PurePosixPath
 
     archive = Path(archive).expanduser().resolve()
@@ -587,6 +589,8 @@ def extract_site_zip(archive: str | Path) -> Path:
         try:
             bundle.extractall(staging)
             os.replace(staging / top, destination)
+        except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+            raise ValueError(f"無法開啟 ZIP（檔案可能損壞或未複製完整）：{archive.name}") from exc
         finally:
             shutil.rmtree(staging, ignore_errors=True)
     return destination

@@ -13,7 +13,10 @@ wsl() { grep -qi microsoft /proc/version; }
 
 [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || fail "建圖只能在 x86_64 的 Ubuntu 或 Windows WSL2 執行；Mac 不能用。"
 command -v apt-get >/dev/null || fail "目前只支援 Ubuntu 22.04 與 24.04。"
-case "$HERE" in /mnt/*) fail "請把程式放在 Ubuntu 家目錄（~），不要放在 Windows 磁碟 /mnt/ 底下。" ;; esac
+case "$HERE" in
+  *[[:space:]]*) fail "資料夾路徑不能有空白：$HERE。請改放在家目錄（~/wulai-sfm-localization）後再執行。" ;;
+  /mnt/*) if wsl; then fail "請把程式放在 Ubuntu 家目錄（~），不要放在 Windows 磁碟 /mnt/ 底下。"; fi ;;
+esac
 vram="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | sort -n | tail -1 || true)"
 if ! [ "$vram" -gt 0 ] 2>/dev/null; then
   wsl && fail "WSL 看不到 NVIDIA 顯示卡。請在 Windows（不是在 WSL 裡）更新 NVIDIA 驅動程式，重新開機後再試。"
