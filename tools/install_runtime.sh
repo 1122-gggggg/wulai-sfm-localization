@@ -151,6 +151,7 @@ PY
   fi
 elif [[ ! -e "$root_dir/.git" ]]; then  # a worktree has a .git file
   echo "[runtime] 非 Git 原始碼目錄必須包含 PORTABLE_PACKAGE.json" >&2
+  echo "[runtime] 請勿使用 GitHub 的 Download ZIP，改用：git clone https://github.com/1122-gggggg/wulai-sfm-localization" >&2
   exit 1
 fi
 

@@ -1,82 +1,100 @@
 # 場域地圖定位系統
 
-這個 repo 包含建圖與定位兩部分，通常在兩台不同的電腦執行：
+用無人機影片建立場域的 3D 地圖，再用地圖即時算出無人機的位置。分成兩部分，可以裝在同一台或不同台電腦：
 
-| 用途 | 在哪台電腦 | 入口 |
+| 部分 | 做什麼 | 說明 |
 |---|---|---|
-| **建圖**：無人機影片 → 3D 地圖 → 匯出場域 ZIP | 建圖電腦（Ubuntu，或 Windows + WSL2） | `mapping/` 底下：Windows 雙擊 `mapping/開啟地圖工作台.cmd`；Linux 執行 `mapping/gui.sh`；命令列 `mapping/run.sh`。安裝與操作見 [`mapping/README.md`](mapping/README.md) |
-| **定位與飛行** | 定位電腦（這套 Linux 工作區） | 根目錄 `一鍵啟動.sh` |
+| **定位** | 匯入地圖，用影片或真機畫面算出位置 | 本頁 |
+| **建圖** | 無人機影片 → 3D 地圖 → 地圖 ZIP | [`mapping/README.md`](mapping/README.md) |
 
-**建圖電腦只需要 `mapping/`**，不必下載定位端的檔案：
+## 1. 先確認電腦能不能用
+
+| 電腦 | 定位 |
+|---|---|
+| Windows 10（21H2 以上）或 11，有 NVIDIA 顯示卡 | 可用影片定位；**不能連真機** |
+| Ubuntu 22.04 或 24.04，有 NVIDIA 顯示卡 | 可用影片定位，也可連真機 |
+| Mac、沒有 NVIDIA 顯示卡的電腦 | **不能用**，請換一台電腦 |
+
+- 顯示卡：NVIDIA RTX 20 系列以上，顯示記憶體 8 GB。GTX 10 系列以前的不能用。
+  只在 RTX 5060 上量過速度，其他型號啟動時會顯示提醒，但不會擋下。
+- 硬碟至少留 15 GB，安裝時需要網路（下載約 4 GB）。
+
+## 2. 安裝
+
+### Windows（先裝 Ubuntu）
+
+1. 到 NVIDIA 官網更新顯示卡驅動程式，重新開機。
+2. 按「開始」，輸入 `PowerShell`，按右鍵選「以系統管理員身分執行」，貼上：
+
+   ```powershell
+   wsl --install -d Ubuntu-22.04
+   ```
+
+3. 重新開機。會跳出 Ubuntu 視窗，依畫面設定一組帳號和密碼（輸入密碼時畫面不會顯示，這是正常的）。
+4. 之後從「開始」選單開啟 **Ubuntu-22.04**，在那個視窗繼續做下面的 Ubuntu 步驟。
+
+### Ubuntu
+
+開啟「終端機」，一次貼上一行，按 Enter：
 
 ```bash
-git clone --filter=blob:none --sparse https://github.com/1122-gggggg/wulai-sfm-localization
-cd wulai-sfm-localization && git sparse-checkout set mapping && cd mapping
+sudo apt update && sudo apt install -y git
+git clone https://github.com/1122-gggggg/wulai-sfm-localization
+cd wulai-sfm-localization
+bash 安裝.sh
 ```
 
-**地圖從建圖電腦交給定位電腦**：建圖工作台確認地圖後按「匯出場域 ZIP」，把 `<site_id>.zip`
-複製到定位電腦（例如「下載」資料夾），在控制介面「場域資產」按「＋ 新增地圖」，直接點選那個 ZIP：
-會在 ZIP 旁邊解壓縮、預檢、匯入並切換地圖。建圖端的 MegaLoc 檢索庫會在匯入時自動換成定位端用的
-BoQ（約每百張關鍵影格 10 秒）。交付格式見
-[`控制介面程式/site_profiles/建圖端輸出規格.md`](控制介面程式/site_profiles/建圖端輸出規格.md)。
+看到 `[安裝] 全部完成` 就好了。中途失敗或斷網，重新執行 `bash 安裝.sh` 即可。
+請勿使用 GitHub 網頁的 Download ZIP，那樣下載的資料夾無法執行。
 
-兩邊各自使用自己的 Python 環境（建圖端見 `mapping/scripts/setup.sh`，定位端是根目錄 `.venv`），
-不要在定位電腦執行 `mapping/` 的安裝或建圖腳本。`mapping/` 有自己的測試設定：
-在 `mapping/` 目錄內執行 `pytest`。
+## 3. 第一次試用（示範地圖）
 
-## 定位端工作區
-```text
-<workspace-root>/                   ← workspace root，同時是 git repo
-├── 定位演算法/       ★唯一一份定位演算法（EDM runtime、飛控、安全邏輯、驗證與建圖工具）
-├── 控制介面程式/     site profile、操作 UI、兩個串流接口、任務工具
-├── 地圖檔/場域/      ★每個場域一包（maps / bundles / routes / reports），不納入 Git
-├── 模擬器/           測試影片、Sphinx 實驗
-├── 執行環境/         runtime artifacts、wheelhouse 與本機 cache
-├── requirements/     runtime、測試與品質工具的 hash locks
-├── outputs/          flight_logs、benchmark 產物、實驗決策鏈
-├── tools/            驗證實作、測試與唯讀工作區稽核
-└── .venv/            Python 3.10 執行環境
-```
 ```bash
-python tools/workspace_audit.py --strict-output-names
-
+cd ~/wulai-sfm-localization
+bash 一鍵啟動.sh
 ```
 
-## 烏來 all9 地圖
+會自動開啟示範地圖和示範影片，不連接真機、不會起飛：
 
-已匯入 `地圖檔/場域/wulai_all9_direct_20261019/`。開啟操作介面後，在
-「地圖與 AUTO 航線 → ① 地圖」選擇「烏來 all9 DIRECT」；既有河濱與福和橋地圖保留，
-不變更上次選擇或預設啟動場域。
+- 視窗左上角是 `SIM Parrot ANAFI`，代表目前是模擬。
+- 剛開始會顯示紅色 `LOST`，等模型載入並找到位置後，左邊地圖上的位置會跟著影片移動。
+- 詢問要不要標路徑點時，選 **No**。
+- **練習時不要按上方的「真機串流」。**
 
-- 定位模型：2,043 張關鍵影格、4,270,546 個 EDM 重三角化點。
-- 依現有正式 BoQ 模型重建 2,019 × 16,384 檢索庫，不混用來源的 MegaLoc 描述子。
-- 顯示點雲為定位模型的 147,261 點抽樣；原始模型與相機標定未修改。
-- 主地圖與航線編輯器顯示 `map/map_dense.ply`：MVSFormer++ 稠密化點雲（與定位模型同一 EDM
-  座標系，恆等轉換；來源 1.048 億點）抽樣為 3,000,000 點，綁定本場域座標系與 `map.ply`
-  SHA-256，僅供顯示與點選，定位不讀取。以 `tools/verify_dense_alignment.py` 用 60 張關鍵影格
-  的觀測深度驗證（一致率 0.62；2026-10-27 的舊稠密檔只有 0.02，因不在定位座標系而移除）。
-  來源雜湊與建置參數在 `provenance/receipts/dense_display_20261028.json`；
-  原始壓縮包 `wulai_all9_mvsformerpp_20261028.tar.zst`（6.5 GB）未複製進工作區。
-- 保留來源收據、原始雜湊清單與轉接資訊於場域的 `provenance/`。
-- 地圖維持原生 map 單位，無公尺尺度、無航線、未獨立驗證，不授權 AUTO。
+## 4. 使用自己的地圖
 
-離線驗證使用建圖參考影像重播，確認介面顯示與正式定位 worker 可產生有效位姿，
-不代表獨立影片精度或實飛驗收。報告與截圖位於
-[`outputs/analysis/wulai_all9_import_20261026/`](outputs/analysis/wulai_all9_import_20261026/)。
+1. 在建圖電腦完成地圖，按「匯出場域 ZIP」（見 [`mapping/README.md`](mapping/README.md)），把 ZIP 複製到這台電腦。
+   Windows 的「下載」資料夾在 Ubuntu 裡是 `/mnt/c/Users/你的名字/Downloads`。
+2. 執行 `bash 一鍵啟動.sh`，用視窗右下角「＋ 新增地圖」選那個 ZIP。
+   匯入時會重新計算檢索資料，大地圖需要數分鐘。
+3. 關閉視窗，再執行一次 `bash 一鍵啟動.sh`。有兩張以上地圖時會先出現清單，選你的地圖，再選影片。
+   清單視窗也有「匯入地圖 ZIP…」，之後可以直接從這裡匯入。
 
-## 檔案整理原則
+影片必須在**同一個場域**拍攝，而且使用匯出 ZIP 時選的那台**定位相機**，否則會一直找不到位置。
 
-- 場域資產集中於 `地圖檔/場域/<site_id>/`，驗證報告集中於 `outputs/analysis/`。
-- `__pycache__/`、`.pytest_cache/`、`.ruff_cache/`、`.mypy_cache/` 是可重建快取，
-  不作為地圖、模型或驗證證據保存。
-- 保留原始碼、`MANIFEST.tsv`／`SHA256SUMS`、虛擬環境、離線 wheelhouse、模型權重、
-  地圖版本、航線、任務快照與 `outputs/flight_logs/`；不可只因體積大就刪除。
-- 三類電力設備偵測模型位於
-  `執行環境/models/power_equipment_sample50_3class_yolo26n_640_aug_best.pt`；
-  UI、偵測 worker 與離線啟動器由工作區根目錄解析，不依賴下載資料夾。
-- 福和橋與烏來 all9 原始壓縮包保存在各自場域的 `provenance/`；
-  烏來 `.tar.zst` 與同名 `.sha256` 一起保存。這些原始包不是可重建快取，不可清除。
+## 5. 連接真機
 
-## 注意事項
+只能在 Ubuntu 電腦（不是 Windows 的 WSL）進行，而且只能由受過訓練的現場操作員操作。
+開始前請讀 [`控制介面程式/SAFETY.md`](控制介面程式/SAFETY.md)。
+
+- 先照第 4 節用影片確認地圖可以定位，再在同一個視窗按「真機串流」連接 Parrot ANAFI。
+- 匯入的地圖預設鎖住自動飛行。地圖座標沒有公尺刻度，系統**沒有避障**。
+- 電腦上若已有任務地圖（`river_site`），`bash 一鍵啟動.sh` 會**直接進入真機模式**；
+  只想看影片時改用 `VIDEO=/完整路徑/影片.mp4 bash 一鍵啟動.sh`。
+
 起飛、降落與即時飛行控制只能由現場操作員在桌面 UI 執行。任何 agent 或自動化
 都不得代為起飛。請先完成離線影片、地面、模擬與拆槳測試。
+
+## 6. 常見問題
+
+| 看到的訊息 | 處理方式 |
+|---|---|
+| `找不到 NVIDIA 顯示卡或驅動程式`、`WSL 看不到 NVIDIA 顯示卡` | 更新 NVIDIA 驅動程式並重新開機。Windows 使用者要在 Windows 裡更新，不是在 Ubuntu 裡 |
+| `這台電腦尚未完成安裝` | 重新執行 `bash 安裝.sh` |
+| `請勿使用 GitHub 的 Download ZIP` | 刪掉資料夾，改用第 2 節的 `git clone` |
+| `無法下載 …` | 檢查網路後重新執行 `bash 安裝.sh` |
+| `找不到可用的本機 X/XWayland DISPLAY`、視窗沒有出現 | Windows：在 PowerShell 執行 `wsl --update` 和 `wsl --shutdown`，再重開 Ubuntu |
+| `無法開啟 ZIP（檔案可能損壞或未複製完整）` | 從建圖電腦重新複製 ZIP |
+| 影片在播，但一直是 `LOST` | 影片和地圖不是同一個場域、不是同一台相機，或畫面太晃、太暗 |
+
+程式維護者請看 [`工作區維護說明.md`](工作區維護說明.md)。

@@ -103,4 +103,4 @@ if grep -q '"localizer"[[:space:]]*:[[:space:]]*"direct"' "$SFM_SITE_PROFILE" 2>
   export SFM_WORKER_WARMUP_S="${SFM_WORKER_WARMUP_S:-180}"
 fi
 echo "[真機串流] 起飛僅 UI 人工按鍵；動搖桿強制交回搖桿"
-exec "$OI/start_anafi_live.sh" "$@"
+exec bash "$OI/start_anafi_live.sh" "$@"

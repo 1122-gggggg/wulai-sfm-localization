@@ -357,13 +357,21 @@ if [[ "$MAX_PERFORMANCE" == "1" ]]; then
     echo "[start] WARNING: gamemoderun is unavailable; continuing without it" >&2
   fi
 fi
+DETECT_ARGS=(
+  --live-detect
+  --detector-task detect
+  --detector-python "${SFM_DETECTOR_PYTHON:-$WORKSPACE_ROOT/.venv-yolo/bin/python}"
+)
+if [[ ! -f "$WORKSPACE_ROOT/執行環境/models/power_equipment_sample50_3class_yolo26n_640_aug_best.pt" ]]; then
+  # The detector is an overlay only; its private weights are not in Git.
+  DETECT_ARGS=(--no-live-detect)
+  echo "[start] 沒有電力設備偵測權重，本次不啟用偵測（不影響定位與飛行）" >&2
+fi
 CMD=(
   "${CMD_PREFIX[@]}"
   "$UI_PYTHON" -u "$OI/flight_operator_app.py" --interface real-flight
   --ip "$IP" --controller "$CTRL"
-  --live-detect
-  --detector-task detect
-  --detector-python "${SFM_DETECTOR_PYTHON:-$WORKSPACE_ROOT/.venv-yolo/bin/python}"
+  "${DETECT_ARGS[@]}"
   --max-altitude-m "${SFM_MAX_ALTITUDE_M:-50}"
   --max-distance-m "${SFM_MAX_DISTANCE_M:-100}"
   --rth-min-altitude-m "${SFM_RTH_MIN_ALTITUDE_M:-20.0}"

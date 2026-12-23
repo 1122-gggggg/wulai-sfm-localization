@@ -154,3 +154,44 @@ def test_real_river_map_pairs_with_the_expansion_release(tmp_path: Path) -> None
         ROOT, map_path=RIVER_MAP, video_path=video_path, mode=MODULE.MODE_EXPAND
     )
     assert profile_path == EXPANSION_RELEASE.resolve()
+
+
+def _installed(tmp_path: Path, monkeypatch, *site_ids: str) -> list[Path]:
+    """A workspace holding these maps, without real map assets."""
+    profiles = {}
+    for site_id in site_ids:
+        path = tmp_path / "地圖檔/場域" / site_id / "site_profile.json"
+        profiles[path] = SimpleNamespace(
+            site_id=site_id, display_name=site_id, map_ply=path.with_name("map.ply"),
+            localizer_profile=None, asset_sha256=SimpleNamespace(map_ply=site_id),
+        )
+    monkeypatch.setattr(MODULE, "discover_profiles", lambda _root: list(profiles.items()))
+    monkeypatch.setattr(MODULE, "discover_expansion_profiles", lambda _root: [])
+    monkeypatch.setattr(MODULE, "load_profile", profiles.__getitem__)
+    videos = tmp_path / "模擬器/測試影片"
+    videos.mkdir(parents=True)
+    (videos / "demo.mp4").write_bytes(b"video")
+    return list(profiles)
+
+
+def test_single_installed_map_starts_with_its_own_clip_without_asking(tmp_path, monkeypatch) -> None:
+    (profile,) = _installed(tmp_path, monkeypatch, "demo_20261223")
+    selected, _map, video = MODULE.select_inputs(tmp_path)
+    assert (selected, video.name) == (profile, "demo.mp4")
+
+
+def test_other_maps_never_replay_the_demo_clip(tmp_path, monkeypatch) -> None:
+    _demo, own = _installed(tmp_path, monkeypatch, "demo_20261223", "own_site")
+    recording = tmp_path / "own.mp4"
+    recording.write_bytes(b"video")
+    monkeypatch.setattr(MODULE, "choose_site", lambda _root, _profiles: own)
+    monkeypatch.setattr(MODULE, "choose_file", lambda *_args, **_kwargs: recording)
+    selected, _map, video = MODULE.select_inputs(tmp_path)
+    assert (selected, video) == (own, recording)
+
+
+def test_importing_a_broken_zip_reports_the_file(tmp_path: Path) -> None:
+    archive = tmp_path / "broken.zip"
+    archive.write_bytes(b"not a zip")
+    with pytest.raises(MODULE.SelectionError, match="broken.zip"):
+        MODULE.import_site_zip(ROOT, archive)

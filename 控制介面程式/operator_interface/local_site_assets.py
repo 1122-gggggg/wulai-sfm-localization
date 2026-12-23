@@ -1145,6 +1145,8 @@ def extract_boq_reference_bank(image_paths: list[Path], output: Path) -> int:
             timeout_s=1800.0,
         )
     except ValueError as exc:
+        if "BoQ weights are absent" in str(exc):
+            raise ValueError("缺少 BoQ 模型權重，請先執行：bash 安裝.sh") from exc
         raise ValueError(f"檢索特徵轉換（BoQ）失敗：{exc}") from exc
     finally:
         listing.unlink(missing_ok=True)

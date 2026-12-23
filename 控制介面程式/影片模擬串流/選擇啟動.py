@@ -6,8 +6,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 
@@ -31,6 +33,7 @@ MODE_NOTES = {
 }
 #: Expansion site packages are the workmap-enabled releases under 地圖檔/場域/<site>/releases.
 EXPANSION_SITES_DIR = "地圖檔/場域"
+VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv"}
 
 
 def workspace_root() -> Path:
@@ -258,6 +261,126 @@ def choose_file(
     return Path(selected).expanduser().resolve()
 
 
+def import_site_zip(root: Path, archive: Path) -> Path:
+    """Import a 建圖端 site ZIP and return the installed profile."""
+    for folder in (root / "控制介面程式", root / "控制介面程式/operator_interface"):
+        if str(folder) not in sys.path:
+            sys.path.insert(0, str(folder))
+    from local_site_assets import LocalSitePackageProvider, extract_site_zip
+
+    extracted = None
+    try:
+        extracted = extract_site_zip(archive)
+        return LocalSitePackageProvider(root / EXPANSION_SITES_DIR).import_folder(extracted).profile_path
+    except (OSError, ValueError) as exc:
+        raise SelectionError(f"無法匯入 {archive.name}：{exc}") from exc
+    finally:
+        if extracted is not None:
+            shutil.rmtree(extracted, ignore_errors=True)
+
+
+def _import_in_background(app, root: Path, status, buttons: list, finish) -> None:
+    """Ask for a ZIP and import it off the Tk thread; ``finish`` gets the installed profile."""
+    from tkinter import filedialog
+
+    selected = filedialog.askopenfilename(
+        parent=app, title="選擇建圖端匯出的地圖 ZIP", initialdir=str(Path.home()),
+        filetypes=[("地圖 ZIP", "*.zip")],
+    )
+    if not selected:
+        return
+    for button in buttons:
+        button.configure(state="disabled")
+    status.set("匯入中，請稍候（大地圖可能需要數分鐘，請勿關閉視窗）…")
+    outcome: list[Path | Exception] = []
+
+    def work() -> None:
+        try:
+            outcome.append(import_site_zip(root, Path(selected)))
+        except Exception as exc:
+            outcome.append(exc)
+
+    def poll() -> None:
+        if not outcome:
+            app.after(200, poll)
+        elif isinstance(outcome[0], Path):
+            finish(outcome[0])
+        else:
+            status.set(str(outcome[0]))
+            for button in buttons:
+                button.configure(state="normal")
+
+    threading.Thread(target=work, name="site-zip-import", daemon=True).start()
+    poll()
+
+
+def _site_window(app, root: Path, profiles: list[tuple[Path, object]], finish) -> None:
+    import tkinter as tk
+
+    operator_dir = str(root / "控制介面程式" / "operator_interface")
+    if operator_dir not in sys.path:
+        sys.path.insert(0, operator_dir)
+    from operator_fonts import FONT_TITLE, configure_tk_ui_fonts
+
+    configure_tk_ui_fonts(app)
+    app.title("選擇地圖")
+    tk.Label(app, text="這次要用哪一張地圖？", font=FONT_TITLE).pack(anchor="w", padx=14, pady=(12, 6))
+    listing = tk.Listbox(app, width=72, height=min(12, max(4, len(profiles))), exportselection=False)
+    for path, profile in profiles:
+        listing.insert("end", f"{profile.display_name}（{path.parent.name}）")
+    listing.selection_set(0)
+    listing.pack(fill="both", expand=True, padx=14)
+    status = tk.StringVar(value="" if profiles else "這台電腦還沒有地圖，請匯入建圖電腦產生的 ZIP。")
+    tk.Label(app, textvariable=status, wraplength=520, justify="left").pack(anchor="w", padx=14, pady=6)
+
+    def confirm(_event=None) -> None:
+        if listing.curselection():
+            finish(profiles[listing.curselection()[0]][0])
+
+    row = tk.Frame(app)
+    row.pack(fill="x", padx=14, pady=10)
+    buttons: list = []
+    for text, command in (
+        ("使用這張地圖", confirm),
+        ("匯入地圖 ZIP…", lambda: _import_in_background(app, root, status, buttons, finish)),
+        ("取消", app.destroy),
+    ):
+        buttons.append(tk.Button(row, text=text, command=command))
+        buttons[-1].pack(side="left", padx=(0, 8))
+    listing.bind("<Double-Button-1>", confirm)
+
+
+def choose_site(root: Path, profiles: list[tuple[Path, object]]) -> Path:
+    """List the installed maps; a new one can be imported from its ZIP."""
+    chosen: list[Path] = []
+    try:
+        import tkinter as tk
+
+        app = tk.Tk()
+
+        def finish(path: Path) -> None:
+            chosen.append(path)
+            app.destroy()
+
+        _site_window(app, root, profiles, finish)
+        app.mainloop()
+    except Exception as exc:
+        raise SelectionError(f"無法開啟地圖選擇視窗，請確認 tkinter/X11: {exc}") from exc
+    if not chosen:
+        raise SelectionError("已取消選擇。")
+    return chosen[0]
+
+
+def matching_video(root: Path, profile) -> Path | None:
+    """The test video named after this map, so another site's clip is never replayed on it."""
+    videos = [
+        path
+        for path in (root / "模擬器/測試影片").glob("*")
+        if path.suffix.lower() in VIDEO_SUFFIXES and profile.site_id.startswith(path.stem)
+    ]
+    return videos[0] if len(videos) == 1 else None
+
+
 def select_inputs(
     root: Path,
     *,
@@ -266,20 +389,18 @@ def select_inputs(
     video_path: Path | None = None,
     mode: str | None = None,
 ) -> tuple[Path, Path, Path]:
-    if profile_path is None and map_path is None:
-        map_path = choose_file(
-            root,
-            title="選擇完整地圖 PLY 或 site profile JSON",
-            initialdir=root / "地圖檔/場域",
-            filetypes=[
-                ("地圖 PLY / site profile", "*.ply *.json"),
-                ("地圖 PLY", "*.ply"),
-                ("site profile JSON", "*.json"),
-            ],
-        )
     explicit = profile_path is not None or (
         map_path is not None and map_path.suffix.lower() == ".json"
     )
+    if profile_path is None and map_path is None:
+        profiles = discover_profiles(root)
+        profile_path = profiles[0][0] if len(profiles) == 1 else choose_site(root, profiles)
+        chosen = load_profile(profile_path)
+        video_path = video_path or matching_video(root, chosen)
+        try:
+            expansion_profile_for(root, chosen)
+        except SelectionError:
+            mode = mode or MODE_LOCALIZE  # nothing to choose between
     selected_profile, profile = (
         (profile_path.expanduser().resolve(), load_profile(profile_path))
         if profile_path is not None

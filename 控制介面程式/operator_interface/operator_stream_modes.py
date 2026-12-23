@@ -190,6 +190,8 @@ def _switch_result_message(app, result, selection) -> str:
                 if offline else "已切回真機串流；正在以既有流程連接，不會起飛"
             )
         message = f"已切換至 {result.runtime.prepared.profile.display_name}；runtime 已重建，真機需另行連線"
+        if result.runtime.prepared.interface_mode is InterfaceMode.SIMULATED_STREAM:
+            message += "；仍在播放原本的影片，要換影片請關閉視窗後重新啟動"
         if app._is_live_backend() and not app._mission_flight_ready:
             errors = getattr(result.runtime.prepared.args, "mission_flight_errors", ())
             message += "；AUTO 任務守門：" + "；".join(errors)

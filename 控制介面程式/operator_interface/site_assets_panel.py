@@ -543,6 +543,8 @@ class SiteAssetsPanel(ttk.LabelFrame):
         home = Path.home()
         places = [("家目錄", home), ("下載", home / "下載"), ("Downloads", home / "Downloads"),
                   ("桌面", home / "桌面")]
+        # Under WSL the browser saves to the Windows profile, not the Linux home.
+        places += [("Windows 下載", path) for path in Path("/mnt/c/Users").glob("*/Downloads")]
         if self.site_packages_root is not None:
             places.append(("已匯入地圖", Path(self.site_packages_root)))
         return [(label, path) for label, path in places if path.is_dir()]

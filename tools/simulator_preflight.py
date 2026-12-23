@@ -16,7 +16,7 @@ EDM_CHECKPOINT_SHA256 = "f686bebdd9705bf6918621a1a83695f83d698cbd8c3eed932847fe3
 BOQ_WEIGHTS_SHA256 = "4691d1545db847da2c0ba911f34e6c520a5da63f8b94c6415fe87d0d8800ebaa"
 BOQ_WEIGHTS_RELATIVE = "執行環境/models/boq/resnet50_16384.pth"
 SCALE_FREE_CORE = "模擬器/parrot_stimulate/src/anafi_pcmd_sim/scale_free_control.py"
-REQUIRED_GPU_SUBSTRING = "rtx 5060"
+VALIDATED_GPU_SUBSTRING = "rtx 5060"
 
 
 def _workspace_root() -> Path:
@@ -129,8 +129,10 @@ def _check_required_python_modules(runtime: dict[str, object], failures: list[st
             else:
                 device = module.cuda.get_device_name(0)
                 runtime["cuda_device"] = device
-                if REQUIRED_GPU_SUBSTRING not in device.lower():
-                    failures.append(f"production runtime requires an NVIDIA RTX 5060; got {device}")
+                if VALIDATED_GPU_SUBSTRING not in device.lower():
+                    runtime["warning"] = (
+                        f"localization latency was only validated on an NVIDIA RTX 5060; got {device}"
+                    )
 
 
 def _check_runtime_artifacts(root: Path, failures: list[str]) -> None:
@@ -434,6 +436,8 @@ def main() -> None:
         if report["profile"]:
             print(f"[simulator-preflight] site={report['profile']['site_id']}")
         print(f"[simulator-preflight] video={report['video']['path']}")
+        if report["runtime"].get("warning"):
+            print(f"[simulator-preflight] WARNING: {report['runtime']['warning']}", file=sys.stderr)
         for failure in report["failures"]:
             print(f"[simulator-preflight] ERROR: {failure}", file=sys.stderr)
     raise SystemExit(0 if report["ok"] else 1)
