@@ -19,7 +19,7 @@ def engine(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setattr(jobs, "REPO", tmp_path)
     monkeypatch.setattr(jobs, "JOBS", tmp_path / "jobs")
     monkeypatch.setattr(jobs, "find_engine_python", lambda: sys.executable)
-    (tmp_path / "third_party").mkdir()
+    monkeypatch.setattr(jobs, "_original_engine_installed", lambda: True)
     (tmp_path / "video.mp4").touch()
     (tmp_path / "maps").mkdir()
     child = tmp_path / "engine.py"
@@ -30,7 +30,7 @@ import sys
 import time
 from pathlib import Path
 
-option = "--name" if sys.argv[1] == "map" else "--site-id"
+option = "--name" if sys.argv[1] == "map" else "--display-name"
 name = sys.argv[sys.argv.index(option) + 1]
 release = Path(f"{name}.release")
 
@@ -218,3 +218,23 @@ def test_restart_marks_queued_and_stopping_jobs_interrupted(engine: Path) -> Non
     assert jobs.read_job("stopping") == {"id": "stopping", "status": "interrupted"}
     assert jobs.read_job("completed") == completed
     assert jobs.active_count() == 0
+
+
+def test_moge3_job_does_not_need_the_original_engine(engine: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "find_engine_python", lambda: None)
+    monkeypatch.setattr(jobs, "engine_status", lambda: {"moge3": {"ready": True}, "original": {"ready": True, "hint": ""}})
+    monkeypatch.setattr(jobs, "_enqueue", lambda item: None)
+    request = {"kind": "map", "name": "m", "out": str(engine / "maps"), "videos": [str(engine / "video.mp4")]}
+    assert jobs.create_job({**request, "engine": "moge3", "auto_calibrate": True, "camera_confirmed": True})
+    with pytest.raises(ValueError, match="安裝.sh"):
+        jobs.create_job({**request, "engine": "original", "intrinsics": str(jobs.BUILTIN_CAMERA_PROFILE),
+                         "camera_confirmed": True})
+
+
+def test_retried_export_keeps_the_localizing_camera(engine: Path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "_enqueue", lambda item: jobs.write_job(item.job))
+    monkeypatch.setattr(jobs, "is_map_approved", lambda _map: (True, {}))
+    (engine / "maps/m/run").mkdir(parents=True)
+    job = jobs.create_job({"kind": "export", "engine": "original", "map": str(engine / "maps/m"),
+                           "query_intrinsics": "/anafi.json"})
+    assert jobs.resume_request(jobs.read_job(job["id"]))["query_intrinsics"] == "/anafi.json"

@@ -338,6 +338,21 @@ def test_site_zip_refuses_unsafe_or_foreign_archives(
     assert sorted(p.name for p in tmp_path.iterdir()) == ["bad.zip"]
 
 
+def test_site_zip_reports_damage_in_the_middle(tmp_path: Path) -> None:
+    import zipfile
+
+    archive = tmp_path / "damaged.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("yard/site_profile.json", b"{}")
+        bundle.writestr("yard/map/map.ply", bytes(range(256)) * 400)
+    data = bytearray(archive.read_bytes())
+    data[200:400] = bytes(200)
+    archive.write_bytes(data)
+    with pytest.raises(ValueError, match="無法開啟 ZIP（檔案可能損壞或未複製完整）：damaged.zip"):
+        local_assets.extract_site_zip(archive)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["damaged.zip"]
+
+
 def test_site_zip_reports_a_truncated_copy(tmp_path: Path) -> None:
     archive = tmp_path / "cut.zip"
     archive.write_bytes(b"PK\x03\x04 not a whole archive")

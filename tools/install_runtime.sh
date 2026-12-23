@@ -151,6 +151,7 @@ PY
   fi
 elif [[ ! -e "$root_dir/.git" ]]; then  # a worktree has a .git file
   echo "[runtime] 非 Git 原始碼目錄必須包含 PORTABLE_PACKAGE.json" >&2
+  echo "[runtime] 請勿使用 GitHub 的 Download ZIP，改用：git clone https://github.com/1122-gggggg/wulai-sfm-localization" >&2
   exit 1
 fi
 
@@ -201,7 +202,8 @@ if [[ "$offline_install" == "1" ]]; then
   install_requirements_quality_lock="$offline_lock_dir/$(basename -- "$requirements_quality_lock")"
 fi
 
-if [[ ! -x "$venv_python" ]]; then
+# A venv without pip was interrupted while being created.
+if ! "$venv_python" -m pip --version >/dev/null 2>&1; then
   echo "[runtime] 建立 $venv_dir"
   if ! "$python_bin" -m venv "$venv_dir"; then
     echo "[runtime] 無法建立 venv；請安裝 CPython 3.10 的 venv/ensurepip 支援" >&2

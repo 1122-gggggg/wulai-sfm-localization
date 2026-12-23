@@ -623,7 +623,8 @@ class App(Gtk.Window):
         if pref_engine in self.engines and self.engines[pref_engine]["ready"]:
             self.engine = pref_engine
         else:
-            self.engine = "moge3" if self.engines["moge3"]["ready"] or not self.engines["original"]["ready"] else "original"
+            # Only the original engine exports the ZIP the localization side imports.
+            self.engine = "original" if self.engines["original"]["ready"] or not self.engines["moge3"]["ready"] else "moge3"
 
         self.radios: dict[str, Gtk.RadioButton] = {}
         self.selected: str | None = None
@@ -747,7 +748,7 @@ class App(Gtk.Window):
         frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
         frame.get_style_context().add_class("panel")
         frame.get_style_context().add_class("panel-padding")
-        ready = [key for key in ("moge3", "original") if self.engines[key]["ready"]]
+        ready = [key for key in ("original", "moge3") if self.engines[key]["ready"]]
         if not ready:
             row = Gtk.Box(spacing=8)
             row.pack_start(css_label("建圖工具尚未安裝完成", "warn"), True, True, 0)
@@ -756,7 +757,7 @@ class App(Gtk.Window):
             btn.connect("clicked", self.open_diagnostics)
             row.pack_end(btn, False, False, 0)
             frame.pack_start(row, False, False, 0)
-            frame.pack_start(css_label("請按「檢查環境」複製報告交給工程人員完成初次安裝。", "hint", wrap=True), False, False, 0)
+            frame.pack_start(css_label("請關閉視窗，在終端機的 mapping 資料夾執行 bash 安裝.sh（可重複執行）。", "hint", wrap=True), False, False, 0)
         elif len(ready) == 1:
             name = "MoGe-3 標準版" if ready[0] == "moge3" else "原始版（支援場域匯出）"
             frame.pack_start(css_label(f"✓ 建圖引擎已就緒 · {name}", "ready", wrap=True), False, False, 0)
@@ -765,7 +766,7 @@ class App(Gtk.Window):
             choices.pack_start(css_label("建圖模式", "step"), False, False, 0)
             group = None
             for key in ready:
-                label = "MoGe-3（建議）" if key == "moge3" else "原始版"
+                label = "MoGe-3" if key == "moge3" else "原始版（建議，可匯出場域 ZIP）"
                 radio = Gtk.RadioButton.new_with_label_from_widget(group, label)
                 radio.set_tooltip_text(self.engines[key]["label"])
                 if group is None:
@@ -897,7 +898,7 @@ class App(Gtk.Window):
         self.out.connect("changed", self.on_out_changed)
         self.dense_check = Gtk.CheckButton(label="產生精細稠密點雲（畫質較細但計算較久）")
         self.dense_check.get_child().set_line_wrap(True)
-        self.dense_check.set_active(True)
+        self.dense_check.set_active(self._dense_default())
         self.storage_summary = css_label("", "hint", wrap=True)
 
         adv = Gtk.Expander(label="進階設定（儲存位置、精細模型）")
@@ -945,16 +946,19 @@ class App(Gtk.Window):
         self.calibration_pick.get_cells()[0].set_property("ellipsize", Pango.EllipsizeMode.END)
         self.calibration_pick.connect("changed", self.on_camera_batch_changed)
         row = Gtk.Box(spacing=6)
-        row.pack_start(self.calibration_pick, True, True, 0)
         add_profile = Gtk.Button(label="匯入相機檔…")
         add_profile.set_tooltip_text("匯入工程人員提供的相機設定檔（.json）")
         add_profile.connect("clicked", self.import_camera)
-        row.pack_start(add_profile, False, False, 0)
+        row.pack_start(add_profile, True, True, 0)
+        self.calibrate_button = Gtk.Button(label="校正新相機…")
+        self.calibrate_button.set_tooltip_text("用一段棋盤格影片量出這台相機的設定（拍法請按「？」）")
+        self.calibrate_button.connect("clicked", self.calibrate_camera)
+        row.pack_start(self.calibrate_button, True, True, 0)
 
         self.camera_note = css_label("", "hint", wrap=True)
         self.camera_confirm = Gtk.CheckButton(label="確認這批影片為同一台相機、相同錄影模式拍攝")
         self.camera_confirm.get_child().set_line_wrap(True)
-        return self._step_frame(step2_row, row, self.camera_note, self.camera_confirm)
+        return self._step_frame(step2_row, self.calibration_pick, row, self.camera_note, self.camera_confirm)
 
     def show_camera_help(self, button: Gtk.Button) -> None:
         popover = Gtk.Popover.new(button)
@@ -963,13 +967,20 @@ class App(Gtk.Window):
         box.pack_start(css_label(
             "1. 若使用既有的 Parrot ANAFI 無人機（1280×720）拍攝：\n"
             "    直接選「內建預設 · Parrot ANAFI」即可。\n"
-            "2. 若工程人員有提供新機型的 .json 檔：\n"
+            "2. 已有這台相機的 .json 檔：\n"
             "    按「匯入相機檔…」匯入一次，以後都可直接選。\n"
-            "3. 其他機型且暫無相機檔（MoGe-3 模式）：\n"
-            "    可先選「自動估算」試建，正式使用前請先跑一段短片確認定位準度。\n\n"
-            "注意：不同機型或不同畫面比例的影片請分開建圖。",
+            "3. 其他相機（每台相機、每種錄影模式只需做一次）：\n"
+            "    ① 按下面的「開啟棋盤格圖」，在平面螢幕上放到全螢幕，或印出來貼在硬板上。\n"
+            "    ② 用和建圖相同的解析度與變焦、關閉防手震，拍 30～60 秒：\n"
+            "       整張棋盤格都要在畫面內，慢慢移到四個角落和邊緣，並從不同角度傾斜。\n"
+            "    ③ 影片檔名改成相機名稱，按「校正新相機…」選它。建圖時會自動修正鏡頭變形。\n\n"
+            "注意：不同機型或不同畫面比例的影片請分開建圖。\n"
+            "拍建圖影片時畫面左右要保持水平（用雲台或穩定器），並飛過不同方向，否則地圖不能匯出給定位電腦。",
             "hint", wrap=True,
         ), False, False, 0)
+        board = Gtk.Button(label="開啟棋盤格圖")
+        board.connect("clicked", lambda _button: self.open_path(jobs.REPO / "docs/chessboard_9x6.svg"))
+        box.pack_start(board, False, False, 0)
         popover.add(box)
         popover.show_all()
 
@@ -1336,7 +1347,7 @@ class App(Gtk.Window):
         view_header.pack_start(self.use_map_button, False, False, 0)
 
         self.export_button = Gtk.Button(label="匯出場域 ZIP")
-        self.export_button.set_tooltip_text("產生搬到另一台定位電腦的壓縮包；在定位端「＋新增地圖」直接點選它即可匯入")
+        self.export_button.set_tooltip_text("產生給定位電腦的一個 ZIP 檔，內含地圖與定位需要的全部資料")
         self.export_button.set_no_show_all(True)
         self.export_button.connect("clicked", self.export_current_map)
         view_header.pack_start(self.export_button, False, False, 0)
@@ -1550,7 +1561,7 @@ class App(Gtk.Window):
              "選好已確認的地圖與新的飛行影片，按「開始巡航定位」，完成後即可看到定位覆蓋率與飛行航跡。"),
             ("第四步：匯出給其他電腦（需要時）",
              "若要把地圖搬到另一台電腦使用：\n"
-             "• 原始版：地圖確認後按「匯出場域 ZIP」，把產出的 ZIP 複製到定位電腦，在「＋新增地圖」直接點選即可。\n"
+             "• 原始版：地圖確認後按「匯出場域 ZIP」，把產出的「定位地圖_…zip」複製到定位電腦匯入，不必解壓縮。\n"
              "• MoGe-3 版：按「開啟輸出資料夾」，複製裡面的 localization/bundle 資料夾。"),
         ]), Gtk.Label(label="四步上手"))
 
@@ -1558,6 +1569,7 @@ class App(Gtk.Window):
             ("飛行與拍攝要訣",
              "• 沿路線平穩飛行，讓前後畫面有明顯重疊；避免長時間只在原地自轉。\n"
              "• 多支影片之間要拍到共同地標，否則系統無法把它們接成同一張地圖。\n"
+             "• 畫面左右保持水平（用雲台或穩定器），並拍到不同方向；歪斜超過幾度時，地圖無法匯出給定位電腦。\n"
              "• 避免整段畫面只拍天空、大面積反光水面或純白牆面。\n"
              "• 同一批建圖影片請使用同一台無人機與相同的錄影模式（勿混用不同相機或裁切模式）。"),
             ("電腦使用提醒",
@@ -1582,7 +1594,7 @@ class App(Gtk.Window):
             ("找不到「開始建圖」或按鈕不能按？",
              "請看「開始建圖」按鈕上方的提示框，它會明確告訴您還缺哪一步（例如還沒選相機、還沒打勾確認或任務名稱重複）。"),
             ("畫面顯示「建圖工具尚未安裝完成」？",
-             "按右上角「系統檢查」→「複製診斷報告」，將報告交給安裝工程人員即可。"),
+             "關閉程式，在終端機的 mapping 資料夾執行 bash 安裝.sh（可重複執行），完成後再開啟程式。"),
         ]), Gtk.Label(label="常見問題"))
 
         dialog.get_content_area().pack_start(tabs, True, True, 0)
@@ -1715,11 +1727,21 @@ class App(Gtk.Window):
         except OSError:
             pass
 
+    @staticmethod
+    def _add_windows_folders(dialog: Gtk.FileChooserDialog) -> None:
+        """Under WSL, offer the Windows folders in the side bar and start in Downloads."""
+        folders = jobs.windows_folders()
+        for folder in folders:
+            dialog.add_shortcut_folder(str(folder))
+        if folders:
+            dialog.set_current_folder(str(folders[0]))
+
     def choose_path(self, kind: str, current: str = "") -> str | None:
         titles = {"folder": "選擇資料夾", "video": "選擇無人機影片", "json": "選擇相機設定檔（.json）"}
         action = Gtk.FileChooserAction.SELECT_FOLDER if kind == "folder" else Gtk.FileChooserAction.OPEN
         dialog = Gtk.FileChooserDialog(title=titles.get(kind, "請選擇"), parent=self, action=action)
         dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "選擇", Gtk.ResponseType.OK)
+        self._add_windows_folders(dialog)
         if kind == "video":
             dialog.add_filter(self.video_file_filter())
         elif kind == "json":
@@ -1767,6 +1789,30 @@ class App(Gtk.Window):
             return
         self.refresh_camera_choices(str(profile))
         self.schedule_readiness()
+
+    def calibrate_camera(self, _button: Gtk.Button) -> None:
+        path = self.choose_path("video")
+        if path is None:
+            return
+        self.calibrate_button.set_sensitive(False)
+        self.camera_note.set_text("校正中，約需 1～3 分鐘…")
+
+        def finish(profile: Path | None, message: str) -> bool:
+            self.calibrate_button.set_sensitive(True)
+            if profile is None:
+                self.on_camera_batch_changed()
+                self.error(f"相機校正沒有成功：{message}")
+            else:
+                self.refresh_camera_choices(str(profile))
+            return False
+
+        def work() -> None:
+            try:
+                GLib.idle_add(finish, jobs.calibrate_camera(Path(path)), "")
+            except (OSError, ValueError) as error:
+                GLib.idle_add(finish, None, str(error))
+
+        threading.Thread(target=work, name="camera-calibration", daemon=True).start()
 
     def refresh_camera_choices(self, selected: str = "") -> None:
         combo = self.calibration_pick
@@ -1857,7 +1903,7 @@ class App(Gtk.Window):
         elif selected:
             text = "已選用匯入的相機設定，請確認與這批影片為相同錄影模式。"
         else:
-            text = "請先選相機設定，或按右側「匯入相機檔…」。不同機型請分批建圖。"
+            text = "請先選相機設定；清單裡沒有的相機請按「校正新相機…」。不同機型請分批建圖。"
         self.camera_note.set_text(text)
         self._refresh_video_compat_warnings()
         self.schedule_readiness()
@@ -1931,6 +1977,7 @@ class App(Gtk.Window):
     def add_folder(self, _button=None) -> None:
         dialog = Gtk.FileChooserDialog(title="選擇影片資料夾", parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
         dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "加入資料夾", Gtk.ResponseType.OK)
+        self._add_windows_folders(dialog)
         if self.last_browse_dir and Path(self.last_browse_dir).is_dir():
             dialog.set_current_folder(self.last_browse_dir)
         if dialog.run() == Gtk.ResponseType.OK:
@@ -1943,6 +1990,7 @@ class App(Gtk.Window):
     def add_files(self, _button=None) -> None:
         dialog = Gtk.FileChooserDialog(title="選擇建圖影片", parent=self, action=Gtk.FileChooserAction.OPEN)
         dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "加入影片", Gtk.ResponseType.OK)
+        self._add_windows_folders(dialog)
         dialog.set_select_multiple(True)
         dialog.add_filter(self.video_file_filter())
         if self.last_browse_dir and Path(self.last_browse_dir).is_dir():
@@ -1981,8 +2029,13 @@ class App(Gtk.Window):
                 if original else
                 "MoGe-3：內含稀疏＋精細稠密模型與定位包，不確定相機時也可先自動估算。"
             )
+        if hasattr(self, "dense_check"):
+            self.dense_check.set_active(self._dense_default())
         self.refresh_map_choices()
         self.schedule_readiness()
+
+    def _dense_default(self) -> bool:
+        return self.engine == "moge3" or jobs.mvs_weights() is not None
 
     def on_map_pick(self, combo: Gtk.ComboBoxText) -> None:
         path = combo.get_active_id()
@@ -2117,7 +2170,7 @@ class App(Gtk.Window):
             waiting = (False, "正在準備任務，請稍候…")
             map_state = cruise_state = waiting
         elif not self.engines[self.engine]["ready"]:
-            map_state = cruise_state = (False, "此電腦尚未安裝建圖引擎，請按右上方「系統檢查」")
+            map_state = cruise_state = (False, "建圖引擎尚未安裝完成：請關閉程式，執行 bash 安裝.sh 後再開啟")
             map_level = "err"
         else:
             map_state = jobs.validate_map_request(request)
@@ -2773,10 +2826,9 @@ class App(Gtk.Window):
         self.approve_button.set_sensitive(bool(self.viewer_info))
         self.use_map_button.set_visible(approved)
         self.use_map_button.set_sensitive(self.engines.get(self.approved_engine, {}).get("ready", False))
-        self.export_button.set_visible(
-            approved and self.approved_engine == "original"
-            and not jobs.delivery_archive(self.approved_dir).is_file()
-        )
+        self.export_button.set_visible(approved and self.approved_engine == "original")
+        exported = jobs.delivery_archive(self.approved_dir).is_file()
+        self.export_button.set_label("重新匯出場域 ZIP" if exported else "匯出場域 ZIP")
         conn = jobs.map_connectivity(self.approved_dir)
         if conn is not None and not conn["connected"] and len(conn["components"]) > 1:
             names = "、".join(sorted({v["source"] for v in conn["videos"].values()}))
@@ -2838,22 +2890,35 @@ class App(Gtk.Window):
             return
         base = Path(self.approved_dir)
         archive = jobs.delivery_archive(base)
-        if archive.is_file():
-            return
         dense = "\n• 精細稠密點雲（map/map_dense.ply）" if (base / "run/products/map/dense/dense.ply").is_file() else ""
         dialog = Gtk.MessageDialog(
             transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
             buttons=Gtk.ButtonsType.YES_NO, text="要產生給另一台電腦使用的場域 ZIP 嗎？",
         )
         dialog.format_secondary_text(
-            f"輸出檔案：{archive.name}\n\n"
+            f"輸出檔案：{archive.name}{'（會取代先前匯出的檔案）' if archive.is_file() else ''}\n\n"
             f"內含項目：\n• 場域設定與 3D 主地圖{dense}\n• 巡航定位模型與關鍵影格資料\n\n"
-            "不會包含原始影片。產生完成後，把這個 ZIP 檔複製到定位電腦，在「＋新增地圖」直接點選即可匯入。"
+            "定位需要的資料都在這一個 ZIP 裡，不會包含原始影片。把它複製到定位電腦匯入即可，不必解壓縮。"
         )
+        # A map filmed by another camera is still localized with the ANAFI stream unless told otherwise.
+        choice, same_camera = jobs.export_camera_choice(base), None
+        if choice == "anafi":
+            dialog.get_message_area().pack_start(css_label(
+                "定位電腦請使用 Parrot ANAFI 的畫面；要用拍攝這張地圖的相機定位，請改用本程式的「② 巡航定位」。",
+                "hint", wrap=True), False, False, 0)
+            dialog.get_message_area().show_all()
+        elif choice == "ask":
+            box = dialog.get_message_area()
+            anafi = Gtk.RadioButton.new_with_label_from_widget(None, "定位時使用 Parrot ANAFI（真機飛行選這個）")
+            same_camera = Gtk.RadioButton.new_with_label_from_widget(anafi, "定位時使用拍攝這張地圖的同一台相機")
+            box.pack_start(anafi, False, False, 0)
+            box.pack_start(same_camera, False, False, 0)
+            box.show_all()
         answer = dialog.run()
+        query = "" if choice == "map" or (same_camera and same_camera.get_active()) else str(jobs.BUILTIN_CAMERA_PROFILE)
         dialog.destroy()
         if answer == Gtk.ResponseType.YES:
-            self.submit({"kind": "export", "engine": "original", "map": str(base)})
+            self.submit({"kind": "export", "engine": "original", "map": str(base), "query_intrinsics": query})
 
     def _show_diagnosis_card(self, job: dict) -> None:
         diag = jobs.diagnose_failure(job)
@@ -2930,10 +2995,10 @@ class App(Gtk.Window):
                 self.file_store.append([row["label"], row["path"], row["size"]])
             if rows:
                 path = Path(rows[0]["path"])
-                action = "把這個 ZIP 複製到定位電腦（不必解壓縮）" if path.is_file() else "複製整個資料夾到定位電腦"
                 self.transfer_hint.set_text(
-                    f"✓ 場域交付檔已準備好：{path.name}\n"
-                    f"下一步：{action}，再於定位端系統按「＋新增地圖」點選它即可。"
+                    f"✓ 要交給定位電腦的檔案：{path.name}（只需要這一個）\n"
+                    "① 按「開啟輸出資料夾」找到它，用隨身碟或雲端硬碟複製到定位電腦，不必解壓縮。\n"
+                    "② 在定位電腦執行 bash 一鍵啟動.sh，按「匯入地圖 ZIP…」或「＋ 新增地圖」選它。"
                 )
                 self.transfer_box.show()
                 self.result_stack.set_visible_child_name("files")

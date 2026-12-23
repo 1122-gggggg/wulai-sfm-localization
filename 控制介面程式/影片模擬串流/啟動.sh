@@ -298,6 +298,9 @@ ARGS=(
   --video "$VIDEO_PATH"
   --video-stride "$VIDEO_STRIDE"
   --stream-fps "$STREAM_FPS"
+  # 同一個視窗可切到「真機串流」，屆時沿用這些參數；上限必須和 start_anafi_live.sh 相同。
+  --max-altitude-m "${SFM_MAX_ALTITUDE_M:-50}"
+  --max-distance-m "${SFM_MAX_DISTANCE_M:-100}"
   --live-localize
   --local-topk "$LOCAL_TOPK"
   --auto-inspect

@@ -25,6 +25,8 @@ joblib==1.5.3
 loguru==0.7.3
 yacs==0.1.8
 scipy==1.15.3
+# Imported by the vendored sfm_diagnosis config on Python 3.10 (no stdlib tomllib).
+tomli==2.4.1
 # System-level (not pip): ffmpeg, tkinter (python3-tk)
 # XFeat / LighterGlue / BoQ: package-local weights in torch_hub_cache/
 # Policy: scipy is hash-locked for deploy/diagnosis imports. It is not a

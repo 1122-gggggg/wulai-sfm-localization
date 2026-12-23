@@ -1,6 +1,7 @@
 """Site export for the localization machine (needs the engine env: pycolmap, numpy)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import struct
@@ -79,8 +80,10 @@ def _synthetic_run(root: Path, n_images: int = 150, n_points: int = 400) -> Path
     with (run / "artifacts/keyframes/keyframes.jsonl").open("w", encoding="utf-8") as stream:
         for i in range(n_images):
             name = f"frame_{i:08d}.jpg"
-            (images / name).write_bytes(b"\xff\xd8" + bytes(64) + b"\xff\xd9")
-            stream.write(json.dumps({"video_id": "vid_a", "source_uri": f"vid_a/{name}"}) + "\n")
+            jpeg = b"\xff\xd8" + bytes(64) + b"\xff\xd9"
+            (images / name).write_bytes(jpeg)
+            stream.write(json.dumps({"video_id": "vid_a", "source_uri": f"vid_a/{name}", "output_name": f"vid_a/{name}",
+                                     "image_sha256": hashlib.sha256(jpeg).hexdigest()}) + "\n")
     bank = run / "products/localization"
     bank.mkdir(parents=True)
     (bank / "megaloc_references.names.json").write_text(json.dumps(names))
@@ -127,6 +130,31 @@ def test_gravity_recovers_down() -> None:
     assert -rotation[2][1] > 0.99  # anti-gravity points -Y in this synthetic world
 
 
+def test_footage_flown_one_way_does_not_determine_up() -> None:
+    rng = np.random.default_rng(3)
+    rotations = []
+    for yaw, roll in zip(np.radians(rng.normal(0, 1.5, 200)), np.radians(rng.normal(0, 0.5, 200))):
+        z = np.array([math.sin(yaw), 0.3, math.cos(yaw)])
+        z /= np.linalg.norm(z)
+        x = np.cross([math.sin(roll), 1.0, 0.0], z)
+        x /= np.linalg.norm(x)
+        rotations.append(np.stack([x, np.cross(z, x), z]))
+    with pytest.raises(ValueError, match="gravity axis"):
+        export.derive_gravity_alignment(np.asarray(rotations))
+
+
+def test_exporting_again_later_gives_the_same_map(tmp_path: Path) -> None:
+    from acam import cli
+
+    run = _synthetic_run(tmp_path)
+    frames = []
+    for turn in "ab":
+        assert cli.main(["export-site", str(run), "--out", str(tmp_path / turn), "--display-name", "River"]) == 0
+        site, = (tmp_path / turn).iterdir()
+        frames.append(json.loads((site / "localization/direct_bundle.json").read_text())["coordinate_frame_id"])
+    assert frames[0] == frames[1] == f"{site.name}_{export.frame_digest(site / 'model')[:12]}"
+
+
 def test_export_site_validates_against_localization_repo(tmp_path: Path) -> None:
     wulai = Path(__file__).resolve().parents[2]  # 定位端就是同一個 repo 的根目錄
     if not (wulai / "定位演算法/deploy_code/sfm_direct_deploy/direct_map.py").exists():
@@ -144,6 +172,75 @@ def test_export_site_validates_against_localization_repo(tmp_path: Path) -> None
     assert len(assets.ref_names) == 150
     assert assets.reference_depth_dir is None and assets.intersection_cells is None
     assert assets.ref_centers is not None and assets.ref_yaws is not None
+
+
+def test_map_filmed_by_another_camera_is_exported_for_the_localizing_camera(tmp_path: Path) -> None:
+    run = _synthetic_run(tmp_path)  # filmed at 1920x1080, f=1500
+    anafi = json.loads((Path(export.__file__).resolve().parents[1]
+                        / "configs/river_intrinsics_undistorted.json").read_text(encoding="utf-8"))
+    site = export.export_site(run, tmp_path / "sites", site_id="other", display_name="Other", release_id="other_1",
+                              query_calibration=anafi)
+    K = anafi["K"]
+    expected = [K[0][0], K[1][1], K[0][2], K[1][2]]
+    profile = json.loads((site / "site_profile.json").read_text(encoding="utf-8"))
+    localizer = json.loads((site / "localization/direct_localizer_profile.json").read_text(encoding="utf-8"))
+    assert profile["query_camera"]["params"] == expected
+    assert localizer["intrinsics"]["K"] == K
+    # The references keep the camera that filmed them.
+    assert list(pycolmap.Reconstruction(str(site / "model")).cameras.values())[0].params.tolist() == [1500, 1500, 960, 540]
+
+
+def _write_cameras(run: Path, cameras: list) -> None:
+    with (run / "artifacts/mapping/edm/model/cameras.bin").open("wb") as stream:
+        stream.write(struct.pack("<Q", len(cameras)))
+        for camera_id, (width, height, *params) in enumerate(cameras, 1):
+            stream.write(struct.pack("<iiQQ4d", camera_id, 1, width, height, *params))
+
+
+def test_one_camera_filming_4k_and_1080p_exports_as_one_query_camera(tmp_path: Path) -> None:
+    run = _synthetic_run(tmp_path)
+    _write_cameras(run, [(1920, 1080, 1500.0, 1500.0, 960.0, 540.0), (3840, 2160, 3000.0, 3000.0, 1920.0, 1080.0)])
+    site = export.export_site(run, tmp_path / "sites", site_id="both", display_name="Both", release_id="both_1")
+    profile = json.loads((site / "site_profile.json").read_text(encoding="utf-8"))
+    assert profile["query_camera"]["params"] == [1000.0, 1000.0, 640.0, 360.0]
+
+    _write_cameras(run, [(1920, 1080, 1500.0, 1500.0, 960.0, 540.0), (3840, 2160, 2000.0, 2000.0, 1920.0, 1080.0)])
+    with pytest.raises(ValueError, match="different cameras"):
+        export.export_site(run, tmp_path / "sites", site_id="two", display_name="Two", release_id="two_1")
+
+
+def test_the_exported_zip_is_what_the_localization_side_imports(tmp_path: Path) -> None:
+    """The handover between the two computers: one ZIP out, the same ZIP in, Chinese map names included."""
+    repo = Path(__file__).resolve().parents[2]
+    interface = repo / "控制介面程式/operator_interface"
+    if not interface.is_dir():
+        pytest.skip("localization repo not checked out")
+    sys.path[:0] = [str(repo / "控制介面程式"), str(interface)]
+    from local_site_assets import LocalSitePackageProvider, extract_site_zip
+    from site_profile import load_site_profile
+
+    from acam import cli
+
+    for name in ("控制介面程式", "地圖檔", "定位演算法/deploy_code/sfm_direct_deploy"):
+        (tmp_path / "workspace" / name).mkdir(parents=True)
+
+    def boq_bank(images: list[Path], output: Path) -> int:  # the real one needs the BoQ weights and a GPU
+        np.save(output, np.zeros((len(images), 16384), dtype=np.float32))
+        return len(images)
+
+    provider = LocalSitePackageProvider(tmp_path / "workspace/地圖檔/場域", bank_extractor=boq_bank)
+    anafi = Path(export.__file__).resolve().parents[1] / "configs/river_intrinsics_undistorted.json"
+    imported = {}
+    for name, n_points in (("河濱", 100), ("福和橋", 120)):
+        run = _synthetic_run(tmp_path / name, n_images=120, n_points=n_points)
+        zip_name = f"定位地圖_{name}.zip"
+        assert cli.main(["export-site", str(run), "--out", str(tmp_path / "usb"), "--display-name", name, "--zip",
+                         "--zip-name", zip_name, "--replace", "--query-intrinsics", str(anafi)]) == 0
+        site = provider.import_folder(extract_site_zip(tmp_path / "usb" / zip_name))
+        profile = load_site_profile(site.profile_path)
+        imported[profile.site_id] = profile.display_name
+        assert list(profile.query_camera.params)[0] == json.loads(anafi.read_text(encoding="utf-8"))["K"][0][0]
+    assert list(imported.values()) == ["河濱", "福和橋"] and len(imported) == 2
 
 
 def test_export_matches_delivery_tree_with_optional_dense(tmp_path: Path) -> None:

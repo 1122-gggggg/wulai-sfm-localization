@@ -186,6 +186,18 @@ def _site_asset_lock(path: Path):
             fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
+@contextmanager
+def _package_check():
+    """Tell the operator what to do when a package from the 建圖端 is damaged or incomplete."""
+    try:
+        yield
+    except ValueError as exc:
+        raise ValueError(
+            "地圖檔案沒有通過檢查，可能沒有複製完整。請從建圖電腦重新複製一次；"
+            f"仍然失敗時請在建圖電腦重新匯出。（技術訊息：{exc}）"
+        ) from exc
+
+
 def _site_asset_lock_path(root: Path, site_id: str) -> Path:
     return root / f".{site_id}.asset.lock"
 
@@ -517,6 +529,16 @@ def _preview_file(label: str, path: Path | None, root: Path) -> SiteFolderFile:
 _ZIP_FREE_SPACE_MARGIN = 1 << 30
 
 
+def download_folders() -> list[Path]:
+    """Where a ZIP copied to this computer usually is; under WSL the browser saves to the Windows profile."""
+    windows = [
+        profile / "Downloads" for profile in Path("/mnt/c/Users").glob("*")
+        if profile.name not in ("Public", "Default", "Default User", "All Users")
+    ]
+    # os.path.isdir: Windows refuses to list some profiles, and Path.is_dir would raise.
+    return [path for path in (*windows, Path.home() / "下載", Path.home() / "Downloads") if os.path.isdir(path)]
+
+
 def extract_site_zip(archive: str | Path) -> Path:
     """Unpack a 建圖端 site ZIP next to itself; return the extracted site folder.
 
@@ -526,6 +548,7 @@ def extract_site_zip(archive: str | Path) -> Path:
     """
     import stat
     import zipfile
+    import zlib
     from pathlib import PurePosixPath
 
     archive = Path(archive).expanduser().resolve()
@@ -566,6 +589,8 @@ def extract_site_zip(archive: str | Path) -> Path:
         try:
             bundle.extractall(staging)
             os.replace(staging / top, destination)
+        except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+            raise ValueError(f"無法開啟 ZIP（檔案可能損壞或未複製完整）：{archive.name}") from exc
         finally:
             shutil.rmtree(staging, ignore_errors=True)
     return destination
@@ -1145,6 +1170,8 @@ def extract_boq_reference_bank(image_paths: list[Path], output: Path) -> int:
             timeout_s=1800.0,
         )
     except ValueError as exc:
+        if "BoQ weights are absent" in str(exc):
+            raise ValueError("缺少 BoQ 模型權重，請先執行：bash 安裝.sh") from exc
         raise ValueError(f"檢索特徵轉換（BoQ）失敗：{exc}") from exc
     finally:
         listing.unlink(missing_ok=True)
@@ -1263,6 +1290,7 @@ def _validate_site_package_assets(
     return checks
 
 
+@_package_check()
 def _read_site_package_profile(folder: str | Path) -> SiteProfile:
     root = Path(folder).expanduser().resolve()
     if not root.is_dir():
@@ -1289,6 +1317,7 @@ def _package_asset_path(root: Path, base: Path, value: object) -> Path:
     return path
 
 
+@_package_check()
 def _site_package_contents(profile: SiteProfile) -> tuple[set[Path], set[Path]]:
     """Collect only localization assets, retaining paths relative to the profile."""
     root = profile.source.parent
@@ -1370,6 +1399,7 @@ class LocalSitePackageProvider:
     def validate_folder(self, folder: str | Path) -> ValidatedSitePackage:
         return self._validate_profile(_read_site_package_profile(folder))
 
+    @_package_check()
     def _validate_profile(self, profile: SiteProfile) -> ValidatedSitePackage:
         root = profile.source.parent
         checks = _validate_site_package_assets(profile, root)
@@ -1424,7 +1454,8 @@ class LocalSitePackageProvider:
             }
             if actual != expected or contents != expected:
                 raise ValueError(
-                    f"managed site {report.site_id!r} already exists with different assets"
+                    f"這台電腦已有代號相同但內容不同的地圖「{report.site_id}」。要換成新的，請先關閉程式，"
+                    f"把資料夾 {destination} 移到別處（裡面可能有畫好的航線，請勿直接刪除），再重新匯入"
                 )
             bundle_sha256 = loaded.asset_sha256.localization_bundle
             assert bundle_sha256 is not None

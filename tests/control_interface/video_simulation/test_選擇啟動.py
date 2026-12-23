@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -154,3 +159,103 @@ def test_real_river_map_pairs_with_the_expansion_release(tmp_path: Path) -> None
         ROOT, map_path=RIVER_MAP, video_path=video_path, mode=MODULE.MODE_EXPAND
     )
     assert profile_path == EXPANSION_RELEASE.resolve()
+
+
+def _installed(tmp_path: Path, monkeypatch, *site_ids: str) -> list[Path]:
+    """A workspace holding these maps, without real map assets."""
+    profiles = {}
+    for site_id in site_ids:
+        path = tmp_path / "地圖檔/場域" / site_id / "site_profile.json"
+        profiles[path] = SimpleNamespace(
+            site_id=site_id, display_name=site_id, map_ply=path.with_name("map.ply"),
+            localizer_profile=None, asset_sha256=SimpleNamespace(map_ply=site_id),
+        )
+    monkeypatch.setattr(MODULE, "discover_profiles", lambda _root: list(profiles.items()))
+    monkeypatch.setattr(MODULE, "discover_expansion_profiles", lambda _root: [])
+    monkeypatch.setattr(MODULE, "load_profile", profiles.__getitem__)
+    videos = tmp_path / "模擬器/測試影片"
+    videos.mkdir(parents=True)
+    (videos / "demo.mp4").write_bytes(b"video")
+    return list(profiles)
+
+
+def test_single_installed_map_starts_with_its_own_clip_without_asking(tmp_path, monkeypatch) -> None:
+    (profile,) = _installed(tmp_path, monkeypatch, "demo_20261223")
+    selected, _map, video = MODULE.select_inputs(tmp_path)
+    assert (selected, video.name) == (profile, "demo.mp4")
+
+
+def test_other_maps_never_replay_the_demo_clip(tmp_path, monkeypatch) -> None:
+    _demo, own = _installed(tmp_path, monkeypatch, "demo_20261223", "own_site")
+    recording = tmp_path / "own.mp4"
+    recording.write_bytes(b"video")
+    monkeypatch.setattr(MODULE, "choose_site", lambda _root, _profiles: own)
+    monkeypatch.setattr(MODULE, "choose_file", lambda *_args, **_kwargs: recording)
+    selected, _map, video = MODULE.select_inputs(tmp_path)
+    assert (selected, video) == (own, recording)
+
+
+def test_importing_a_broken_zip_reports_the_file(tmp_path: Path) -> None:
+    archive = tmp_path / "broken.zip"
+    archive.write_bytes(b"not a zip")
+    with pytest.raises(MODULE.SelectionError, match="broken.zip"):
+        MODULE.import_site_zip(ROOT, archive)
+
+
+def test_ctrl_c_lets_the_operator_window_finish_its_landing(tmp_path: Path) -> None:
+    launcher = tmp_path / "控制介面程式/影片模擬串流/啟動.sh"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, signal, sys, time\n"
+        "def land(*_):\n"
+        "    time.sleep(1.0)\n"
+        "    pathlib.Path('landed').touch()\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGINT, land)\n"
+        "pathlib.Path('ready').touch()\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+    code = (
+        "import importlib.util, pathlib, sys\n"
+        "spec = importlib.util.spec_from_file_location('selector', sys.argv[1])\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "root = pathlib.Path(sys.argv[2])\n"
+        "module.launch(root, root / 'profile.json', root / 'video.mp4', dry_run=False)\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", code, str(SCRIPT), str(tmp_path)], start_new_session=True
+    )
+    deadline = time.monotonic() + 20
+    while not (tmp_path / "ready").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    os.killpg(process.pid, signal.SIGINT)  # what Ctrl-C in the terminal does
+    assert process.wait(timeout=20) == 0
+    assert (tmp_path / "landed").exists()
+
+
+@pytest.mark.parametrize(("matches", "expected"), [(0, MODULE.MODE_LOCALIZE), (1, None), (2, None)])
+def test_mode_is_only_assumed_when_no_expansion_package_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, matches: int, expected: str | None
+) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video")
+    profile = SimpleNamespace(
+        site_id="a", map_ply=tmp_path / "map.ply", asset_sha256=SimpleNamespace(map_ply="same")
+    )
+    path = tmp_path / "site_profile.json"
+    seen: list[str | None] = []
+    monkeypatch.setattr(MODULE, "discover_profiles", lambda _root: [(path, profile)])
+    monkeypatch.setattr(MODULE, "discover_expansion_profiles", lambda _root: [(path, profile)] * matches)
+    monkeypatch.setattr(MODULE, "load_profile", lambda _path: profile)
+
+    def resolve(_root, selected, chosen, mode, *, explicit):
+        seen.append(mode)
+        return selected, chosen
+
+    monkeypatch.setattr(MODULE, "resolve_mode_profile", resolve)
+    MODULE.select_inputs(tmp_path, video_path=video)
+    assert seen == [expected]

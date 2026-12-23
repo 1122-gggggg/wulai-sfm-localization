@@ -43,6 +43,7 @@ PY
 )"
 elif [[ ! -e "$root_dir/.git" ]]; then  # a worktree has a .git file
   echo "[一鍵啟動] 非 Git 原始碼目錄必須包含 PORTABLE_PACKAGE.json；拒絕未封裝內容" >&2
+  echo "[一鍵啟動] 請勿使用 GitHub 的 Download ZIP，改用：git clone https://github.com/1122-gggggg/wulai-sfm-localization" >&2
   exit 1
 fi
 
@@ -61,6 +62,12 @@ if [[ "$portable_mode" == "1" && "$external_python" == "0" ]] \
     echo "[一鍵啟動] 請移除該目錄後重新執行，由離線 wheelhouse 建立環境" >&2
     exit 1
   fi
+fi
+if [[ "$portable_mode" == "0" && "$external_python" == "0" ]] \
+   && [[ -e "$root_dir/執行環境/.install_incomplete" \
+         || ( ! -x "$runtime_python" && ! -f "$root_dir/執行環境/offline_wheelhouse/WHEELHOUSE.json" ) ]]; then
+  echo "[一鍵啟動] 這台電腦尚未完成安裝，請先執行：bash 安裝.sh" >&2
+  exit 1
 fi
 if [[ ! -x "$runtime_python" ]]; then
   echo "[一鍵啟動] 首次執行：從包內 wheelhouse 建立隔離環境"
@@ -81,6 +88,11 @@ if [[ -z "${SFM_MISSION_SELECTION:-}" ]]; then
   fi
 fi
 default_selection="$root_dir/控制介面程式/mission_selections/river_gluemap_all8_direct_localization.json"
+if [[ -z "${SFM_MISSION_SELECTION:-}" && -z "${remembered_selection:-}" ]] \
+   && [[ ! -f "$root_dir/地圖檔/場域/river_site/manifests/site.json" ]]; then
+  echo "[一鍵啟動] 這台電腦沒有任務地圖：開啟離線模擬（不連接真機、不會起飛）" >&2
+  exec "$runtime_python" "$root_dir/控制介面程式/影片模擬串流/選擇啟動.py" ${VIDEO:+--video "$VIDEO"}
+fi
 export SFM_MISSION_SELECTION="${SFM_MISSION_SELECTION:-${remembered_selection:-$default_selection}}"
 
 if [[ -n "${VIDEO:-}" ]]; then

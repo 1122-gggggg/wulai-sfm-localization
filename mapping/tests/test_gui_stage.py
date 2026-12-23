@@ -232,7 +232,7 @@ def test_export_result_routes_zip_and_import_folder(tmp_path: Path) -> None:
     assert zip_rows[0]["path"] == str(archive) and "ZIP" in zip_rows[0]["label"]
     assert folder_rows[0]["path"] == str(site) and nested
     assert not jobs.export_result(_finished_export_job(tmp_path, tmp_path / "missing.zip"))
-    assert jobs.delivery_archive(tmp_path / "othermap") == tmp_path / "othermap" / "場域交付" / "othermap.zip"
+    assert jobs.delivery_archive(tmp_path / "othermap") == tmp_path / "othermap" / "場域交付" / "定位地圖_othermap.zip"
 
 
 def test_densest_point_ignores_runaways(tmp_path: Path) -> None:
@@ -332,9 +332,13 @@ def test_map_output_status_blocks_finished_name(tmp_path) -> None:
     assert msg and "換個任務名稱" in msg and "多段不相連" in msg
     assert jobs.map_output_status(str(tmp_path / "out"), "fresh") is None
     assert jobs.map_output_status(str(tmp_path / "nope"), "x") is None
-    # partial failed run without a report stays resumable
-    (tmp_path / "out" / "half" / "run").mkdir(parents=True)
+    # a run that stopped before any frames were extracted leaves nothing to mix up
+    (tmp_path / "out" / "half" / "run" / "receipts").mkdir(parents=True)
     assert jobs.map_output_status(str(tmp_path / "out"), "half") is None
+    # afterwards the engine would build the new task from the old videos' frames
+    (tmp_path / "out" / "half" / "run" / "receipts" / "direct_preprocessing.json").write_text("{}")
+    msg = jobs.map_output_status(str(tmp_path / "out"), "half")
+    assert msg and "續跑" in msg
 
 
 def test_same_name_fresh_task_blocked_but_resume_passes(tmp_path, monkeypatch) -> None:

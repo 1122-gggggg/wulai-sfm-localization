@@ -18,17 +18,18 @@ H.264 Main、5 Mb/s、280 ms、0% 丟包；`ANAFI_LINK_PRESET` 可選
 ./選擇啟動.sh
 ```
 
-它先選地圖 PLY 或 site profile JSON，再選 MP4/MOV/MKV；PLY 必須能唯一對應
-`控制介面程式/site_profiles/` 中的有效 profile，否則會拒絕啟動。
+它列出已安裝的地圖（也可在視窗內匯入建圖端 ZIP），再選 MP4/MOV/MKV。只有一張地圖時
+直接使用；`模擬器/測試影片/` 內檔名（不含副檔名）為 `site_id` 開頭的影片會自動配對。
+也可用 `--map <PLY>` 或 `--site-profile <JSON>` 指定；PLY 必須能唯一對應一個有效 profile。
 
-選 PLY 時會跳出「選擇定位模式」視窗（也可用 `--mode localize|expand` 直接指定）：
+所選地圖有對應的擴圖場域包時會跳出「選擇定位模式」視窗（也可用 `--mode localize|expand` 直接指定）：
 
 - **純定位（原始版本）**：使用該 PLY 對應的原 profile。
 - **定位＋擴圖（擴圖版本）**：換成 `地圖檔/場域/<場域>/releases/` 內、
-  地圖 PLY SHA-256 相同且 `online_workmap.enabled=true` 的場域包。找不到或有多個時
-  此選項停用並顯示原因，不會靜默退回純定位。
+  地圖 PLY SHA-256 相同且 `online_workmap.enabled=true` 的場域包。有多個時
+  此選項停用並顯示原因，不會靜默退回純定位；完全沒有時不跳視窗，直接用純定位。
 
-直接選 profile JSON（或 `--site-profile`）時不跳視窗，模式由該 profile 決定；
+用 `--site-profile`（或 `--map <JSON>`）時不跳視窗，模式由該 profile 決定；
 與 `--mode` 衝突時拒絕啟動。啟動後使用同一個介面、同一套 BOOT／LOST／凍幀與飛行
 規則；模式只決定 worker 載入哪份定位演算法。選擇發生在啟動前，視窗內的「切換場域」
 不能切換模式：它以主程式的 loader 匯入場域包，無法驗證擴圖 profile。
@@ -66,7 +67,7 @@ MegaLoc 在 `BOOT_INIT` 起飛初始化執行一次、連續 2 筆低信心 EDM 
 ./啟動.sh
 
 # 明確覆寫場域與影片；不連真機、不會真機起飛。
-SFM_SITE_PROFILE=/absolute/path/to/your_site.json \\
+SFM_SITE_PROFILE=/absolute/path/to/your_site.json \
   ./啟動.sh /absolute/path/to/video.mp4
 ```
 
@@ -171,13 +172,13 @@ worker、1160 次分割畫面呈現、595 組同幀雙路呈現；最後 5 秒�
 
 | 變數 | 預設 | 說明 |
 |------|------|------|
-| `LOCAL_TOPK` | 1 | TRACK 候選數；WEAK/LOST 依 profile 和 tracker 設定調整 |
+| `LOCAL_TOPK` | 2 | TRACK 候選數；direct 場域固定為 0，由 profile 決定 |
 | `STREAM_FPS` | 30 | 餵入 FPS |
 | `BOOT_LOCK_MS` | 20000 | 首幀 MegaLoc 最長等待；**鎖定成功立刻放行** |
 | `LOST_HOLD_MAX` | 8 | LOST 凍幀重試次數 |
-| `LOST_HOLD_TIMEOUT_MS` | 15000 | LOST 凍幀逾時後放行串流 |
+| `LOST_HOLD_TIMEOUT_MS` | 3000 | LOST 凍幀逾時後放行串流 |
 | `LOC_BENCH_TRACK=1` | off | 改純 TRACK 測速 |
-| `POSE_STABILIZE=1` | off | 3 幀一致性＋0.15 s 低通輸出；遙測同時保留原始 PnP |
+| `POSE_STABILIZE` | 1 | 3 幀一致性＋0.15 s 低通輸出；遙測同時保留原始 PnP |
 | `SFM_LIVE_DETECT` | 0 | 1 同時啟動三類電力設備偵測 |
 | `SFM_DETECTOR_MODEL` | `執行環境/models/power_equipment_sample50_3class_yolo26n_640_aug_best.pt` | 工作區內必須事先存在的偵測權重 |
 | `SFM_YOLO_SEG` | 0 | 1 啟用預訓練分割與 mask 顯示；不改定位／飛控 |

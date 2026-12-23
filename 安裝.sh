@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# 一次裝好定位端：系統套件、Python 環境、模型權重、示範地圖。中斷或失敗時重跑同一行即可。
+set -euo pipefail
+
+root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+incomplete="$root_dir/執行環境/.install_incomplete"
+
+fail() {
+  printf '[安裝] 無法繼續：%s\n' "$@" >&2
+  exit 1
+}
+
+if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
+  fail "定位程式只能在 x86_64 的 Linux 或 Windows WSL2 執行；Mac 沒有 NVIDIA 顯示卡，無法使用。"
+fi
+if [[ ! -e "$root_dir/.git" ]]; then
+  fail "請勿使用 GitHub 的 Download ZIP，改用：git clone https://github.com/1122-gggggg/wulai-sfm-localization"
+fi
+if ! command -v apt-get >/dev/null 2>&1; then
+  fail "目前只支援 Ubuntu 22.04 與 24.04。"
+fi
+if ! nvidia-smi -L 2>/dev/null | grep -q GPU; then
+  if grep -qi microsoft /proc/version; then
+    fail "WSL 看不到 NVIDIA 顯示卡。請在 Windows（不是在 WSL 裡）安裝或更新 NVIDIA 驅動程式，重新開機後再試。"
+  fi
+  fail "找不到 NVIDIA 顯示卡或驅動程式。請在「軟體與更新 → 額外驅動程式」安裝 NVIDIA 驅動，重新開機後再試。"
+fi
+driver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)"
+if (( ${driver%%.*} < 525 )); then  # the oldest driver that runs CUDA 12 programs
+  fail "NVIDIA 驅動程式太舊（$driver，至少要 525）。請更新後重新開機再試；Windows 使用者要在 Windows 裡更新。"
+fi
+if [[ ! -x "$root_dir/.venv/bin/python" ]] \
+   && (( $(df --output=avail -k "$root_dir" | tail -1) < 15 * 1024 * 1024 )); then
+  fail "硬碟空間不足，至少需要 15 GB 可用空間。"
+fi
+
+mkdir -p "$root_dir/執行環境"
+touch "$incomplete"
+
+# pip restarts nothing after a stalled download; finished packages stay in its cache, so try again.
+retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    "$@" && return
+    echo "[安裝] 沒有成功（可能是網路中斷），重試中（$attempt/3）" >&2
+    sleep 5
+  done
+  fail "這一步沒有完成。請檢查網路後重新執行 bash 安裝.sh，會接著做；一直失敗時請把上面的訊息交給維護者。"
+}
+export PIP_TIMEOUT=120
+
+sudo=()
+[[ "$(id -u)" == "0" ]] || sudo=(sudo)
+echo "[安裝] 1/3 系統套件（可能會要求輸入你的登入密碼，輸入時畫面不會顯示）"
+"${sudo[@]}" apt-get update
+# On 22.04 python3-tk provides python3.10-tk; on 24.04 it comes from deadsnakes.
+packages=(git ca-certificates ffmpeg python3.10 python3.10-venv python3.10-tk fonts-noto-cjk)
+if ! apt-cache show python3.10-venv >/dev/null 2>&1; then
+  echo "[安裝] 這個 Ubuntu 版本沒有 Python 3.10，改從 deadsnakes 套件庫安裝"
+  "${sudo[@]}" apt-get install -y software-properties-common
+  "${sudo[@]}" add-apt-repository -y ppa:deadsnakes/ppa
+fi
+"${sudo[@]}" apt-get install -y "${packages[@]}"
+
+echo "[安裝] 2/3 Python 環境（下載約 4 GB，視網路需要數分鐘到數十分鐘）"
+SFM_PYTHON=/usr/bin/python3.10 retry bash "$root_dir/tools/install_runtime.sh"
+
+echo "[安裝] 3/3 模型權重與示範地圖"
+retry "$root_dir/.venv/bin/python" "$root_dir/tools/download_assets.py"
+
+rm -f "$incomplete"
+echo "[安裝] 全部完成。啟動示範：bash 一鍵啟動.sh"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -95,6 +96,22 @@ def stage_corpus(corpus: Path, keep: list[str], sources: dict[str, Path]) -> str
     return mode
 
 
+def undistorted_copy(paths: Paths, video: Path, calibration: Path, out: Path) -> Path:
+    """The footage of a camera calibrated with `acam.camera`, without its lens distortion.
+
+    A finished file is reused only for the same video and the same camera."""
+    stat = video.stat()
+    key = hashlib.sha256(calibration.read_bytes() + f"{stat.st_size} {stat.st_mtime_ns}".encode()).hexdigest()[:12]
+    target = out / key / f"{video.stem}.mp4"
+    if not target.is_file():
+        done = subprocess.run([str(paths.python), "-m", "acam.camera", "undistort", str(video), "--profile",
+                               str(calibration), "--out", str(target)],
+                              env=runner.engine_env(paths), stderr=subprocess.PIPE, text=True)
+        if done.returncode != 0:
+            raise RuntimeError(done.stderr.strip()[-1500:])
+    return target
+
+
 def cmd_map(args: argparse.Namespace) -> int:
     paths = load_paths()
     source = args.videos.expanduser().resolve()
@@ -121,8 +138,6 @@ def cmd_map(args: argparse.Namespace) -> int:
         return 2
     meta.mkdir(parents=True, exist_ok=True)
     mem = read_meminfo()
-    sources = {v.name: v for v in videos}
-
     say(f"a_click_a_map {__version__}: {len(videos)} video(s) in {source}")
     say(f"  calibration: supplied PINHOLE {calibration['image_width']}x{calibration['image_height']} ({intrinsics_src})")
     if not args.skip_checks:
@@ -131,7 +146,7 @@ def cmd_map(args: argparse.Namespace) -> int:
         if blockers:
             for n, d in blockers:
                 say(f"  [FAIL] {n}: {d}")
-            say("run `./run.sh doctor` and `./run.sh setup` first (or --skip-checks)")
+            say("run `bash 安裝.sh` first (or --skip-checks)")
             return 3
         g = gpu()
         if g and g["memory_total_mib"] < 16000:
@@ -147,6 +162,8 @@ def cmd_map(args: argparse.Namespace) -> int:
         say(f"only {mem.available / GIB:.1f} GiB RAM available now (need >= {MIN_AVAILABLE_GIB}); close other programs or use --force.\n"
             f"largest processes (RSS kB):\n{top}")
         return 3
+
+    sources = {v.name: v for v in videos}
 
     # ---- [0] screening ---------------------------------------------------------------
     say("[0/4] screening videos (blur, exposure, texture, readability, motion)")
@@ -189,7 +206,9 @@ def cmd_map(args: argparse.Namespace) -> int:
     say(f"  using {len(keep)} of {len(videos)} video(s), sampling x{scale:.2f}, ~{budget.est_keyframes} keyframes, "
         f"~{plan.eta_hours(budget.est_keyframes, spkf):.1f} h ({spkf_note}, {spkf:.1f}s/keyframe)")
     need = 15 * GIB + budget.est_keyframes * 8 * 2**20
-    if out.exists() and os.stat(out).st_dev != os.stat(source).st_dev:
+    if calibration.get("raw_lens"):
+        need += int(sum(infos[k]["duration"] for k in keep) * 8 * 2**20)  # undistorted copies, about 60 Mbit/s
+    elif out.exists() and os.stat(out).st_dev != os.stat(source).st_dev:
         need += sum(sources[k].stat().st_size for k in keep)  # videos get copied next to the run
     if free_bytes(out) < need:
         say(f"not enough free disk in {out}: {free_bytes(out) / GIB:.0f} GiB free, ~{need / GIB:.0f} GiB needed")
@@ -206,6 +225,15 @@ def cmd_map(args: argparse.Namespace) -> int:
         excluded.update(json.loads((meta / "excluded.json").read_text(encoding="utf-8")) if (meta / "excluded.json").exists() else {})
     else:
         say("[1/4] preprocessing: hashing sources, extracting adaptive keyframes")
+        if calibration.get("raw_lens"):
+            try:
+                for index, video_name in enumerate(keep, 1):
+                    say(f"      removing lens distortion {index}/{len(keep)}: {video_name}")
+                    sources[video_name] = undistorted_copy(paths, sources[video_name], stored_calibration,
+                                                           base / "undistorted")
+            except RuntimeError as error:
+                say(f"cannot undistort the videos: {error}")
+                return 2
         tracks = budget.tracks
         weak_changed = True
         for round_ in range(1, 4):
@@ -289,11 +317,19 @@ def cmd_map(args: argparse.Namespace) -> int:
         say(f"[localize] {query.name}")
         run_localize(paths, job.run, query, base / "localize_test")
     say(f"done: map in {job.run / 'artifacts/mapping/edm/model'}" + (f", bundle {archive}" if archive else ""))
-    return 0 if report["connected"] and report["images_registered"] == report["images_total"] else 5
+    # A few unregistered frames do not spoil a connected map; the report and the desktop app show how many.
+    return 0 if report["connected"] else 5
 
 
 def run_localize(paths: Paths, run: Path, video: Path, out: Path) -> int:
     route = safe_name(video.stem)
+    camera = run.parent / "acam/intrinsics.json"
+    if camera.is_file() and load_calibration(camera).get("raw_lens"):
+        try:
+            video = undistorted_copy(paths, video, camera, out / "undistorted")
+        except RuntimeError as error:
+            say(f"cannot undistort the video: {error}")
+            return 2
     result = subprocess.run([str(paths.python), "-m", "acam.localize_run", str(run), "--video", str(video.resolve()),
                              "--route", route, "--out", str(out)], env=runner.engine_env(paths), text=True)
     return result.returncode
@@ -319,13 +355,16 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
 
 def cmd_export_site(args: argparse.Namespace) -> int:
-    from .export_site import export_site
+    from .export_site import export_site, site_id_for
     import datetime
-    release = args.release_id or f"{args.site_id}_{datetime.date.today():%Y%m%d}"
     try:
-        site = export_site(args.run, args.out, site_id=args.site_id,
-                           display_name=args.display_name or args.site_id, release_id=release,
-                           zip_output=args.zip_output)
+        query = load_calibration(args.query_intrinsics) if args.query_intrinsics else None
+        site_id = args.site_id or site_id_for(args.run, args.display_name, query)
+        site = export_site(args.run, args.out, site_id=site_id, display_name=args.display_name or site_id,
+                           release_id=args.release_id or (f"{site_id}_{datetime.date.today():%Y%m%d}" if args.site_id
+                                                          else site_id),  # stable: the ID names the content
+                           zip_output=args.zip_output, zip_name=args.zip_name, replace=args.replace,
+                           query_calibration=query)
     except (ValueError, OSError) as error:
         say(f"export-site failed: {error}")
         return 3
@@ -372,10 +411,15 @@ def build_parser() -> argparse.ArgumentParser:
     e = sub.add_parser("export-site", help="export a finished run as a localization site folder or ZIP")
     e.add_argument("run", type=Path, help="finished run dir (contains artifacts/ and products/)")
     e.add_argument("--out", type=Path, required=True, help="output directory")
-    e.add_argument("--site-id", required=True, help="path-safe slug, e.g. riverside02")
+    e.add_argument("--site-id", default="",
+                   help="path-safe slug, e.g. riverside02 (default: from --display-name and the map content)")
     e.add_argument("--display-name", default="")
     e.add_argument("--release-id", default="")
+    e.add_argument("--query-intrinsics", type=Path,
+                   help="calibration of the camera that will localize (default: the camera that filmed the map)")
     e.add_argument("--zip", dest="zip_output", action="store_true", help="write <site_id>.zip instead of a folder")
+    e.add_argument("--zip-name", default="", help="file name of the ZIP (default: <site_id>.zip)")
+    e.add_argument("--replace", action="store_true", help="replace an existing ZIP once the new one is complete")
     e.set_defaults(func=cmd_export_site)
     s.add_argument("rest", nargs=argparse.REMAINDER)
     s.set_defaults(func=cmd_setup)

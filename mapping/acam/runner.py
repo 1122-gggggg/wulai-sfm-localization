@@ -279,6 +279,7 @@ def preprocess(paths: Paths, job: MapJob, tracks: int, scale: float = 1.0) -> in
     """Hash sources, extract adaptive keyframes; returns the keyframe count. Idempotent."""
 
     if not (job.run / "receipts/direct_preprocessing.json").is_file():
+        reset_run(job)  # the engine refuses to continue a half-made run folder
         config = render_gluemap_config(paths, tracks, job.meta / f"gluemap_config_k{tracks}.json")
         rc, text, _ = run_logged(map_argv(paths, job, config, preprocess_only=True, sampling_scale=scale),
                                  env=engine_env(paths), log=job.meta / "logs/mapping.log",
