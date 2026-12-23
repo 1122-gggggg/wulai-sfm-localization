@@ -188,20 +188,20 @@ def diagnose_items() -> dict:
             "建圖引擎與模型權重",
             "ok" if found else "fail",
             f"已就緒：{'、'.join(found)}" if found else "尚未安裝可用的建圖引擎",
-            "" if found else "請將本報告複製交給工程人員，依《工程人員安裝說明》完成引擎與權重安裝。",
+            "" if found else "請關閉程式，在終端機的 mapping 資料夾執行 bash 安裝.sh（可重複執行），完成後再開啟程式。",
         )
         for name, absent in (("原始版", missing), ("MoGe-3", moge_missing)):
             if absent:
                 missing_details.append((name, absent))
     except Exception as error:
-        add("建圖引擎與模型權重", "fail", f"無法讀取引擎設定（{error}）", "請將本報告複製交給工程人員。")
+        add("建圖引擎與模型權重", "fail", f"無法讀取引擎設定（{error}）", "請重新執行 bash 安裝.sh；仍不行請複製本報告求助。")
 
     meta.append(("啟動日誌", str(state / "gui.log")))
     meta.append(("安裝說明", str(ROOT / "docs/工程人員安裝說明.md")))
 
     has_warn = any(item["status"] == "warn" for item in items)
     if not passed:
-        summary = "有項目需要處理，請將本報告複製交給工程人員。"
+        summary = "有項目需要處理：請照下面「需處理」項目的說明做；仍不行請複製本報告求助。"
     elif has_warn:
         summary = "基本環境檢查通過（有部分效能建議可留意）。"
     else:

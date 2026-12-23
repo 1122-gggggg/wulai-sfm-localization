@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Fetch and pin the third-party engine pieces. Idempotent.
-#   scripts/setup.sh [--build] [--no-checkpoints]
+#   scripts/setup.sh [--build] [--no-checkpoints]      (安裝.sh runs this inside the engine environment)
 #   --build            also `pip install -e third_party/gluemap` (needs Ceres/Eigen/METIS/Boost, see README)
 #   --no-checkpoints   skip the ~8 GB of downloads
-# EDM weights are NOT downloaded: place edm_outdoor.ckpt at third_party/EDM/weights/ (or set ACAM_EDM_CHECKPOINT).
-# MVSFormer++ weights are NOT downloaded either: model_best.pth + config.json at third_party/mvsformerpp/weights/ (or set ACAM_MVS_CHECKPOINT/ACAM_MVS_CONFIG).
+# MVSFormer++ weights (optional, dense cloud only) are NOT downloaded: model_best.pth + config.json at third_party/mvsformerpp/weights/ (or set ACAM_MVS_CHECKPOINT/ACAM_MVS_CONFIG).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PY="${ACAM_PYTHON:-python3}"
 TP="$HERE/third_party"
+PY="${ACAM_PYTHON:-$TP/envs/engine/bin/python}"
+[ -n "${ACAM_PYTHON:-}" ] || [ -x "$PY" ] || PY=python3
 CK="$HERE/configs/checkpoints.validated.json"
 BUILD=0; DOWNLOAD=1
 for arg in "$@"; do
@@ -30,8 +30,31 @@ verify() { # file key
   local got; got="$(sha256sum "$1" | cut -d' ' -f1)"
   [ "$got" = "$(sha "$2")" ] || { echo "SHA256 mismatch for $1 (got $got)" >&2; return 1; }
 }
+fetch() { # url file key: resumable; the final name only ever holds a verified file
+  if [ -f "$2" ] && verify "$2" "$3" 2>/dev/null; then echo "  already have $(basename "$2")"; return; fi
+  mkdir -p "$(dirname "$2")"
+  if ! { [ -f "$2.part" ] && verify "$2.part" "$3" 2>/dev/null; }; then
+    echo "  downloading $(basename "$2")"
+    # Not curl --retry: it discards what the stalled attempt had already received.
+    local attempt done=0
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+      if curl -fL --connect-timeout 30 --speed-limit 1000 --speed-time 60 -C - -o "$2.part" "$1"; then done=1; break; fi
+      sleep 3
+    done
+    [ "$done" = 1 ] || { echo "download not finished, run this again to continue it" >&2; return 1; }
+    verify "$2.part" "$3" || { rm -f "$2.part"; echo "corrupt download, run this again" >&2; return 1; }
+  fi
+  mv "$2.part" "$2"
+}
 clone_pinned() { # url dir commit
-  [ -d "$2/.git" ] || git clone "$1" "$2"
+  if [ ! -d "$2/.git" ]; then  # an interrupted clone or checkout must not look like a finished one
+    rm -rf "$2.tmp"
+    git clone "$1" "$2.tmp"
+    git -C "$2.tmp" checkout --quiet "$3"
+    git -C "$2.tmp" submodule update --init --recursive
+    mv "$2.tmp" "$2"
+  fi
+  if [ "$(git -C "$2" rev-parse HEAD)" = "$3" ]; then return; fi
   git -C "$2" fetch --quiet origin "$3" 2>/dev/null || true
   git -C "$2" checkout --quiet "$3"
 }
@@ -87,26 +110,21 @@ fi
 
 if [ "$DOWNLOAD" = 1 ]; then
   echo "[4/4] checkpoints (sha256-verified)"
-  GC="$TP/gluemap/checkpoints"; mkdir -p "$GC" "$TP/checkpoints/megaloc"
-  [ -f "$GC/dino_salad.ckpt" ] || wget -q --show-progress -O "$GC/dino_salad.ckpt" https://github.com/serizba/salad/releases/download/v1.0.0/dino_salad.ckpt
-  [ -f "$GC/vggsfm_v2_0_0_track_predictor.bin" ] || wget -q --show-progress -O "$GC/vggsfm_v2_0_0_track_predictor.bin" https://huggingface.co/facebook/VGGSfM/resolve/main/vggsfm_v2_tracker.pt
-  hf() { "$PY" - "$@" <<'E'
-import shutil,sys
-from huggingface_hub import hf_hub_download
-repo,filename,dest,*rev=sys.argv[1:]
-path=hf_hub_download(repo,filename,revision=(rev[0] if rev else None))
-shutil.copyfile(path,dest)
-E
-  }
-  [ -f "$GC/pi3.safetensors" ] || hf yyfz233/Pi3 model.safetensors "$GC/pi3.safetensors"
-  [ -f "$GC/checkpoint-dg+visym.pth" ] || hf doppelgangers25/doppelgangers_plusplus "checkpoint-dg+visym.pth" "$GC/checkpoint-dg+visym.pth"
-  [ -f "$TP/checkpoints/megaloc/model.safetensors" ] || hf gberton/MegaLoc model.safetensors "$TP/checkpoints/megaloc/model.safetensors" 37bb43d65dd6388d1578052de5eb0bcdceb497e7
-  for f in checkpoint-dg+visym.pth pi3.safetensors dino_salad.ckpt vggsfm_v2_0_0_track_predictor.bin; do verify "$GC/$f" "$f"; done
-  verify "$TP/checkpoints/megaloc/model.safetensors" megaloc
+  GC="$TP/gluemap/checkpoints"; HF=https://huggingface.co
+  fetch https://github.com/serizba/salad/releases/download/v1.0.0/dino_salad.ckpt "$GC/dino_salad.ckpt" dino_salad.ckpt
+  fetch $HF/facebook/VGGSfM/resolve/643a1eb2069dad9b4cff071960323542477272e3/vggsfm_v2_tracker.pt \
+    "$GC/vggsfm_v2_0_0_track_predictor.bin" vggsfm_v2_0_0_track_predictor.bin
+  fetch $HF/yyfz233/Pi3/resolve/ae722e7039287d0c8fde9f11f197f804f44b510c/model.safetensors "$GC/pi3.safetensors" pi3.safetensors
+  fetch $HF/doppelgangers25/doppelgangers_plusplus/resolve/a274834beb3589b5b549d0a4ceed6d9e08fdfe05/checkpoint-dg%2Bvisym.pth \
+    "$GC/checkpoint-dg+visym.pth" checkpoint-dg+visym.pth
+  fetch $HF/gberton/MegaLoc/resolve/37bb43d65dd6388d1578052de5eb0bcdceb497e7/model.safetensors \
+    "$TP/checkpoints/megaloc/model.safetensors" megaloc
+  fetch $HF/spaces/xi-li/EDM/resolve/cce956c112973032577c9f94b186e3ef1ef03880/weights/edm_outdoor.ckpt \
+    "$TP/EDM/weights/edm_outdoor.ckpt" edm
 fi
 
 if [ -f "$TP/EDM/weights/edm_outdoor.ckpt" ]; then verify "$TP/EDM/weights/edm_outdoor.ckpt" edm && echo "EDM weights present and verified"
-else echo "NOTE: EDM weights missing. Put edm_outdoor.ckpt in $TP/EDM/weights/ or export ACAM_EDM_CHECKPOINT=/path/to/edm_outdoor.ckpt"; fi
+else echo "NOTE: EDM weights missing; run this script without --no-checkpoints"; fi
 MVS_SHA="$("$PY" - "$HERE/moge3/configs/versions.json" <<'E'
 import json,sys
 print(json.load(open(sys.argv[1]))["weights"]["mvsformerpp.pth"]["sha256"])

@@ -283,8 +283,11 @@ def _import_in_background(app, root: Path, status, buttons: list, finish) -> Non
     """Ask for a ZIP and import it off the Tk thread; ``finish`` gets the installed profile."""
     from tkinter import filedialog
 
+    from local_site_assets import download_folders
+
     selected = filedialog.askopenfilename(
-        parent=app, title="選擇建圖端匯出的地圖 ZIP", initialdir=str(Path.home()),
+        parent=app, title="選擇建圖電腦匯出的 ZIP（檔名開頭是「定位地圖_」）",
+        initialdir=str(next(iter(download_folders()), Path.home())),
         filetypes=[("地圖 ZIP", "*.zip")],
     )
     if not selected:
@@ -415,7 +418,7 @@ def select_inputs(
             title=f"選擇 {profile.site_id} 的模擬影片",
             initialdir=root / "模擬器/測試影片",
             filetypes=[
-                ("模擬影片", "*.mp4 *.mov *.mkv"),
+                ("模擬影片", "*.mp4 *.MP4 *.mov *.MOV *.mkv *.MKV"),
                 ("所有檔案", "*"),
             ],
         )

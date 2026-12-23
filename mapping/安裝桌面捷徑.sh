@@ -3,10 +3,10 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
-# 有些機器的桌面指向家目錄、或根本沒有 Desktop 資料夾，圖示會埋沒或不顯示：
-# 統一改用 ~/Desktop（只動桌面指向，不動下載、文件等其他目錄）。
-if [ "$DESKTOP_DIR" != "$HOME/Desktop" ]; then
-  mkdir -p "$HOME/Desktop"
+# 有些機器的桌面指向家目錄、或根本沒有桌面資料夾，圖示會埋沒或不顯示：
+# 只有這種情況才改用 ~/Desktop。中文系統的 ~/桌面 是正常的，不能動。
+if [ ! -d "$DESKTOP_DIR" ] || [ "${DESKTOP_DIR%/}" = "$HOME" ]; then
+  mkdir -p "$HOME/Desktop" "$HOME/.config"
   if [ -f "$HOME/.config/user-dirs.dirs" ]; then
     sed -i 's|^XDG_DESKTOP_DIR=.*|XDG_DESKTOP_DIR="$HOME/Desktop"|' "$HOME/.config/user-dirs.dirs"
   else

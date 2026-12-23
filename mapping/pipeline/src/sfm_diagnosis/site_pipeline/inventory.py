@@ -105,8 +105,8 @@ def ffprobe_media(path: Path, executable: str = "ffprobe") -> dict[str, object]:
         "error",
         "-select_streams",
         "v:0",
-        "-show_entries",
-        "format=duration:stream=codec_name,width,height,avg_frame_rate,nb_frames:stream_tags=creation_time",
+        "-show_streams",
+        "-show_format",
         "-of",
         "json",
         str(path),
@@ -131,11 +131,16 @@ def ffprobe_media(path: Path, executable: str = "ffprobe") -> dict[str, object]:
             fps = float(left) / float(right) if float(right) else None
         except ValueError:
             fps = None
+    width, height = stream.get("width"), stream.get("height")
+    turns = [data.get("rotation") for data in stream.get("side_data_list") or []]
+    turns.append((stream.get("tags") or {}).get("rotate"))
+    if any(turn is not None and round(float(turn)) % 180 for turn in turns):
+        width, height = height, width  # OpenCV decodes a phone video held upright as upright
     return {
         "probe_status": "OK",
         "codec": stream.get("codec_name"),
-        "width": stream.get("width"),
-        "height": stream.get("height"),
+        "width": width,
+        "height": height,
         "fps": fps,
         "num_frames": _int_or_none(stream.get("nb_frames")),
         "duration_seconds": _float_or_none(fmt.get("duration")),

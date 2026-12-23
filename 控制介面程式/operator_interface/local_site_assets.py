@@ -186,6 +186,18 @@ def _site_asset_lock(path: Path):
             fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
+@contextmanager
+def _package_check():
+    """Tell the operator what to do when a package from the 建圖端 is damaged or incomplete."""
+    try:
+        yield
+    except ValueError as exc:
+        raise ValueError(
+            "地圖檔案沒有通過檢查，可能沒有複製完整。請從建圖電腦重新複製一次；"
+            f"仍然失敗時請在建圖電腦重新匯出。（技術訊息：{exc}）"
+        ) from exc
+
+
 def _site_asset_lock_path(root: Path, site_id: str) -> Path:
     return root / f".{site_id}.asset.lock"
 
@@ -515,6 +527,15 @@ def _preview_file(label: str, path: Path | None, root: Path) -> SiteFolderFile:
 
 
 _ZIP_FREE_SPACE_MARGIN = 1 << 30
+
+
+def download_folders() -> list[Path]:
+    """Where a ZIP copied to this computer usually is; under WSL the browser saves to the Windows profile."""
+    windows = [
+        path for path in Path("/mnt/c/Users").glob("*/Downloads")
+        if path.parent.name not in ("Public", "Default")
+    ]
+    return [path for path in (*windows, Path.home() / "下載", Path.home() / "Downloads") if path.is_dir()]
 
 
 def extract_site_zip(archive: str | Path) -> Path:
@@ -1265,6 +1286,7 @@ def _validate_site_package_assets(
     return checks
 
 
+@_package_check()
 def _read_site_package_profile(folder: str | Path) -> SiteProfile:
     root = Path(folder).expanduser().resolve()
     if not root.is_dir():
@@ -1291,6 +1313,7 @@ def _package_asset_path(root: Path, base: Path, value: object) -> Path:
     return path
 
 
+@_package_check()
 def _site_package_contents(profile: SiteProfile) -> tuple[set[Path], set[Path]]:
     """Collect only localization assets, retaining paths relative to the profile."""
     root = profile.source.parent
@@ -1372,6 +1395,7 @@ class LocalSitePackageProvider:
     def validate_folder(self, folder: str | Path) -> ValidatedSitePackage:
         return self._validate_profile(_read_site_package_profile(folder))
 
+    @_package_check()
     def _validate_profile(self, profile: SiteProfile) -> ValidatedSitePackage:
         root = profile.source.parent
         checks = _validate_site_package_assets(profile, root)
@@ -1426,7 +1450,8 @@ class LocalSitePackageProvider:
             }
             if actual != expected or contents != expected:
                 raise ValueError(
-                    f"managed site {report.site_id!r} already exists with different assets"
+                    f"這台電腦已有代號相同但內容不同的地圖「{report.site_id}」。要換成新的，請先關閉程式，"
+                    f"把資料夾 {destination} 移到別處（裡面可能有畫好的航線，請勿直接刪除），再重新匯入"
                 )
             bundle_sha256 = loaded.asset_sha256.localization_bundle
             assert bundle_sha256 is not None

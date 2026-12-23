@@ -232,7 +232,7 @@ def test_export_result_routes_zip_and_import_folder(tmp_path: Path) -> None:
     assert zip_rows[0]["path"] == str(archive) and "ZIP" in zip_rows[0]["label"]
     assert folder_rows[0]["path"] == str(site) and nested
     assert not jobs.export_result(_finished_export_job(tmp_path, tmp_path / "missing.zip"))
-    assert jobs.delivery_archive(tmp_path / "othermap") == tmp_path / "othermap" / "場域交付" / "othermap.zip"
+    assert jobs.delivery_archive(tmp_path / "othermap") == tmp_path / "othermap" / "場域交付" / "定位地圖_othermap.zip"
 
 
 def test_densest_point_ignores_runaways(tmp_path: Path) -> None:

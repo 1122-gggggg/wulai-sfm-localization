@@ -4,7 +4,6 @@ channels:
 dependencies:
   - _openmp_mutex=4.5
   - _python_abi3_support=1.0
-  - _x86_64-microarch-level=4
   - annotated-doc=0.0.4
   - anyio=4.13.0
   - aom=3.9.1

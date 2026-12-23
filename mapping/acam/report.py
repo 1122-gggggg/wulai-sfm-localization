@@ -34,7 +34,10 @@ def video_components(shared: dict[tuple[str, str], int], videos: list[str], min_
 
 
 def build_report(run: Path, min_shared: int = 50) -> dict:
+    import numpy as np
     import pycolmap
+
+    from .export_site import derive_gravity_alignment
 
     keyframes = [json.loads(line) for line in (run / "artifacts/keyframes/keyframes.jsonl").read_text().splitlines() if line.strip()]
     per_video_total = collections.Counter(row["video_id"] for row in keyframes)
@@ -51,6 +54,12 @@ def build_report(run: Path, min_shared: int = 50) -> dict:
     videos = sorted(per_video_total)
     components = video_components(shared, videos, min_shared)
     receipt = json.loads((run / "products/FINAL_RECEIPT.json").read_text())
+    export_problem = None
+    try:  # the same test export-site makes, told now instead of after the map was approved
+        poses = [image.cam_from_world for image in model.images.values()]
+        derive_gravity_alignment(np.array([(p() if callable(p) else p).matrix()[:3, :3] for p in poses]))
+    except ValueError as error:
+        export_problem = str(error)
     return {
         "videos": {
             video: {
@@ -69,6 +78,7 @@ def build_report(run: Path, min_shared: int = 50) -> dict:
         "video_pairs_min_shared": min_shared,
         "video_components": components,
         "connected": len(components) == 1,
+        "export_problem": export_problem,
         "shared_points_top": [
             {"a": a, "b": b, "points": count}
             for (a, b), count in sorted(shared.items(), key=lambda kv: -kv[1])[:20]

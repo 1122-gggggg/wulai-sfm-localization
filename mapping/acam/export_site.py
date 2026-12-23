@@ -32,6 +32,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import shutil
 import struct
 import sys
@@ -261,19 +262,35 @@ def find_run_model(run: Path) -> Path:
     return model
 
 
+def site_id_for(run: Path, name: str, query_calibration: dict | None = None) -> str:
+    """An ID that no other map shares, so ZIPs from several mapping computers can be imported side by side.
+
+    The localization side allows ASCII only: a Chinese map name leaves no letters, hence the content digest.
+    """
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:40].strip("._-") or "map"
+    content = frame_digest(find_run_model(run)) + json.dumps(query_calibration and query_calibration["K"])
+    return f"{slug}_{hashlib.sha256(content.encode()).hexdigest()[:8]}"
+
+
 def export_site(run: Path, out: Path, *, site_id: str, display_name: str, release_id: str,
-                zip_output: bool = False) -> Path:
-    """Build a localization-side site folder or a ZIP containing that folder."""
+                zip_output: bool = False, query_calibration: dict | None = None, zip_name: str = "",
+                replace: bool = False) -> Path:
+    """Build a localization-side site folder or a ZIP containing that folder.
+
+    `query_calibration` is the camera that will localize, when it is not the one that filmed the map.
+    With `replace`, an earlier ZIP stays in place until the new one is complete.
+    """
     if not site_id or not site_id.replace(".", "").replace("_", "").replace("-", "").isalnum():
         raise ValueError(f"bad site_id {site_id!r}: letters, digits, dot, underscore, hyphen")
-    final = out / (f"{site_id}.zip" if zip_output else site_id)
-    if final.exists() or final.is_symlink():
+    final = out / ((zip_name or f"{site_id}.zip") if zip_output else site_id)
+    if (final.exists() or final.is_symlink()) and not (replace and zip_output):
         kind = "ZIP archive" if zip_output else "site folder"
         raise FileExistsError(f"{kind} already exists: {final}")
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".export-", dir=out) as staging:
         site = Path(staging) / site_id
-        _write_site(run, site, site_id=site_id, display_name=display_name, release_id=release_id)
+        _write_site(run, site, site_id=site_id, display_name=display_name, release_id=release_id,
+                    query_calibration=query_calibration)
         if zip_output:
             archive = Path(staging) / final.name
             with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=1) as bundle:
@@ -286,7 +303,8 @@ def export_site(run: Path, out: Path, *, site_id: str, display_name: str, releas
     return final
 
 
-def _write_site(run: Path, site: Path, *, site_id: str, display_name: str, release_id: str) -> None:
+def _write_site(run: Path, site: Path, *, site_id: str, display_name: str, release_id: str,
+                query_calibration: dict | None = None) -> None:
     import pycolmap
 
     run = run.resolve(strict=True)
@@ -309,14 +327,24 @@ def _write_site(run: Path, site: Path, *, site_id: str, display_name: str, relea
 
     # --- camera: model K rescaled to the deployment stream -------------------
     cameras = list(reconstruction.cameras.values())
-    if len({(c.width, c.height) for c in cameras}) != 1:
-        raise ValueError("model mixes resolutions; export one calibration group at a time")
-    camera = cameras[0]
-    if camera.model_name.upper() != "PINHOLE":
-        raise ValueError(f"model camera must be PINHOLE, got {camera.model_name}")
-    fx, fy, cx, cy = (float(v) for v in camera.params)
-    query_camera = query_camera_from_model_K(
-        np.array([[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]]), camera.width, camera.height)
+    for camera in cameras:
+        if camera.model_name.upper() != "PINHOLE":
+            raise ValueError(f"model camera must be PINHOLE, got {camera.model_name}")
+    if query_calibration is None:
+        # One camera filming at several resolutions (4K and 1080p) gives several model cameras, but one query camera.
+        candidates = []
+        for camera in cameras:
+            fx, fy, cx, cy = (float(v) for v in camera.params)
+            candidates.append(query_camera_from_model_K(
+                np.array([[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]]), camera.width, camera.height))
+        query_camera = candidates[0]
+        if any(not np.allclose(c["params"], query_camera["params"], atol=0.5) for c in candidates):
+            raise ValueError("the map was filmed by different cameras; choose the camera that will localize")
+    else:
+        # The localizer reads each reference's own camera from the model, so only the query side changes.
+        query_camera = query_camera_from_model_K(
+            np.array(query_calibration["K"], dtype=float),
+            query_calibration["image_width"], query_calibration["image_height"])
 
     # --- poses, scale ---------------------------------------------------------
     poses: dict[str, dict] = {}

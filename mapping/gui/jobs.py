@@ -30,6 +30,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from acam.calibration import load_calibration  # noqa: E402
 from acam.cli import safe_name as _original_map_name  # noqa: E402
+from acam.videos import sideways  # noqa: E402
 
 BUILTIN_CAMERA_PROFILE = REPO / "configs/river_intrinsics_undistorted.json"
 JOBS = REPO / "acam_gui" / "jobs"
@@ -197,6 +198,12 @@ def toolkit() -> Path:
     return Path(os.environ.get("MOGE3_TOOLKIT", REPO / "third_party/moge3"))
 
 
+def _original_engine_installed() -> bool:
+    from acam.config import load_paths
+
+    return all(path.exists() for path in load_paths().required_files().values())
+
+
 def engine_status() -> dict[str, dict]:
     tk = toolkit()
     return {
@@ -207,8 +214,8 @@ def engine_status() -> dict[str, dict]:
         },
         "original": {
             "label": "原始版（一次一個影片資料夾）",
-            "ready": (REPO / "run.sh").exists() and (REPO / "third_party").is_dir(),
-            "hint": "先執行 ./run.sh setup",
+            "ready": _original_engine_installed(),
+            "hint": "先在終端機執行 bash 安裝.sh",
         },
     }
 
@@ -243,8 +250,8 @@ def _configured_engine_python() -> str:
 def find_engine_python() -> str | None:
     """Pick an interpreter for engine commands, cached per GUI process.
 
-    Order: $ACAM_PYTHON (explicit choice wins) → acam.toml paths.python → MoGe-3 toolkit env →
-    well-known conda-style envs → the GUI's own interpreter. Returns None
+    Order: $ACAM_PYTHON (explicit choice wins) → acam.toml paths.python → the env built by 安裝.sh →
+    MoGe-3 toolkit env → well-known conda-style envs → the GUI's own interpreter. Returns None
     when nothing on this machine can run the engine.
     """
     global _ENGINE_PYTHON, _ENGINE_PYTHON_CHECKED
@@ -254,6 +261,7 @@ def find_engine_python() -> str | None:
     candidates = [
         os.environ.get("ACAM_PYTHON") or "",
         _configured_engine_python(),
+        str(REPO / "third_party/envs/engine/bin/python"),
         str(toolkit() / "envs/gluemap/bin/python"),
         str(home / "micromamba/envs/gluemap/bin/python"),
         str(home / "miniconda3/envs/gluemap/bin/python"),
@@ -671,6 +679,37 @@ def import_camera_profile(source: Path) -> Path:
     return target
 
 
+def calibrate_camera(video: Path) -> Path:
+    """Make a camera profile from a chessboard video; the engine env has OpenCV, the GUI's Python may not."""
+    python = find_engine_python()
+    if not python:
+        raise ValueError("建圖引擎沒有安裝完整：請在終端機的 mapping 資料夾重新執行 bash 安裝.sh，再重開程式")
+    directory = camera_profiles_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{safe_name(video.stem, 'camera')}.json"
+    if target.exists():
+        raise ValueError(f"已有同名的相機設定「{target.stem}」，請先把影片改成別的檔名")
+    done = subprocess.run([python, "-m", "acam.camera", "calibrate", str(video), "--out", str(target)],
+                          cwd=REPO, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise ValueError(done.stderr.strip()[-600:] or "校正失敗")
+    return target
+
+
+def export_camera_choice(map_dir: str | Path) -> str:
+    """Which camera an export may be localized with: "map" (it was filmed with the built-in ANAFI),
+    "anafi" (its picture cannot be localized directly: the localization side neither corrects lenses nor
+    accepts another shape than 1280x720) or "ask"."""
+    try:
+        used = load_calibration(Path(map_dir) / "acam/intrinsics.json")
+    except (OSError, ValueError):
+        return "map"
+    if used["K"] == load_calibration(BUILTIN_CAMERA_PROFILE)["K"]:
+        return "map"
+    widescreen = used["image_width"] * 720 == used["image_height"] * 1280
+    return "ask" if widescreen and not used.get("raw_lens") else "anafi"
+
+
 def _camera_choice(request: dict) -> Path | None:
     """Return the selected file, or None only for an explicit MoGe-3 opt-in."""
     engine = request.get("engine")
@@ -823,6 +862,8 @@ def build_map_command(request: dict, job_id: str) -> tuple[list[str], dict]:
             payload = load_calibration(path)
         except (OSError, ValueError) as error:
             raise ValueError(f"標定檔無效：{error}") from error
+        if engine == "moge3" and payload.get("raw_lens"):
+            raise ValueError("「校正新相機」做的設定只支援原始版引擎，請改選「原始版」")
         snapshot = job_dir(job_id) / "intrinsics.json"
         snapshot.parent.mkdir(parents=True, exist_ok=True)
         snapshot.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -870,20 +911,21 @@ def delivery_site(map_dir: str | Path) -> Path:
 
 
 def delivery_archive(map_dir: str | Path) -> Path:
-    site = delivery_site(map_dir)
-    return site.with_name(f"{site.name}.zip")
+    """The one file that goes to the localization computer."""
+    base = Path(map_dir).expanduser().resolve()
+    return base / "場域交付" / f"定位地圖_{base.name}.zip"
 
 
-def _build_export_command(map_dir: str | Path) -> tuple[list[str], dict]:
+def _build_export_command(map_dir: str | Path, query_intrinsics: str = "") -> tuple[list[str], dict]:
     base = Path(map_dir).expanduser().resolve()
     run = base / "run"
     if not run.is_dir() or not is_map_approved(base)[0]:
         raise ValueError("找不到已確認的建圖成果，請先完成 3D 檢查")
     archive = delivery_archive(base)
-    if archive.exists():
-        raise ValueError(f"交付壓縮包已存在：{archive}")
     cmd = [str(REPO / "run.sh"), "export-site", str(run), "--out", str(archive.parent),
-           "--site-id", archive.stem, "--display-name", base.name, "--zip"]
+           "--display-name", base.name, "--zip", "--zip-name", archive.name, "--replace"]
+    if query_intrinsics:
+        cmd += ["--query-intrinsics", query_intrinsics]
     return cmd, {"name": base.name, "result_dir": str(archive)}
 
 
@@ -892,7 +934,7 @@ def _dir_size(root: Path) -> int:
 
 
 def _archive_row(path: Path) -> dict:
-    return {"label": "搬到另一台電腦的場域 ZIP", "path": str(path), "size": human(path.stat().st_size)}
+    return {"label": "給定位電腦的地圖 ZIP", "path": str(path), "size": human(path.stat().st_size)}
 
 
 def export_result(job: dict) -> list[dict]:
@@ -1143,9 +1185,10 @@ def create_job(request: dict) -> dict:
         target = _requested_target(kind, request)
         with _QUEUE_CHANGED:
             _require_free_target_locked(target)
-        engine_python = find_engine_python()
-        if not engine_python:
-            raise ValueError("找不到可跑引擎的 Python（需 torch＋CUDA、pycolmap、pygluemap）：先跑 setup，或設 ACAM_PYTHON 再重開程式")
+        # run_moge3.sh picks its own interpreters; only the original engine needs the patched pygluemap.
+        engine_python = find_engine_python() if engine == "original" else None
+        if engine == "original" and not engine_python:
+            raise ValueError("建圖引擎沒有安裝完整：請在終端機的 mapping 資料夾重新執行 bash 安裝.sh，再重開程式")
         job_id = time.strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:6]
         directory = job_dir(job_id)
         directory.mkdir(parents=True)
@@ -1155,14 +1198,14 @@ def create_job(request: dict) -> dict:
             elif kind == "cruise":
                 cmd, meta = build_cruise_command(request, job_id)
             elif kind == "export":
-                cmd, meta = _build_export_command(request["map"])
+                cmd, meta = _build_export_command(request["map"], request.get("query_intrinsics", ""))
             else:
                 cmd, meta = build_pack_command(request["map"], job_id)
             job = {"id": job_id, "kind": kind, "engine": engine, "status": "queued", "created": time.time(), **meta,
                    "engine_python": engine_python,
                    "request": {k: v for k, v in request.items() if k in (
                        "videos", "out", "name", "intrinsics", "video", "map", "route", "dense",
-                       "camera_profile", "camera_confirmed", "auto_calibrate")}}
+                       "camera_profile", "camera_confirmed", "auto_calibrate", "query_intrinsics")}}
             # Use the command's actual destination for the reservation.
             if target is not None:
                 target = Path(meta["result_dir"]).resolve()
@@ -1533,7 +1576,7 @@ def _probe_video_meta(path: Path) -> dict:
     try:
         proc = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=width,height,avg_frame_rate:format=duration",
+             "-show_streams", "-show_format",
              "-of", "json", str(path)],
             capture_output=True, text=True, timeout=8,
         )
@@ -1548,6 +1591,8 @@ def _probe_video_meta(path: Path) -> dict:
         stream = streams[0]
         width = int(stream["width"]) if stream.get("width") else None
         height = int(stream["height"]) if stream.get("height") else None
+        if sideways(stream):
+            width, height = height, width
         num, _, den = str(stream.get("avg_frame_rate", "0/1")).partition("/")
         fps = (float(num) / float(den)) if float(den or 0) else None
         dur_raw = (data.get("format") or {}).get("duration")
@@ -1645,6 +1690,9 @@ def map_quality_summary(job: dict) -> dict | None:
             elif ratio < 0.7:
                 level = "warn"
                 headline = f"部分畫面未對齊（{reg}/{total} 張，{ratio * 100:.0f}%），請仔細檢查 3D 預覽"
+            elif report.get("export_problem"):
+                level = "warn"
+                headline = "這張地圖無法匯出給定位電腦：拍攝時畫面左右傾斜太多或一直朝同一方向，請保持水平重拍"
             elif approx:
                 level = "warn"
                 headline = "地圖已建成，但使用自動估算相機（正式巡航前請先試跑驗證）"
@@ -1760,7 +1808,7 @@ def diagnose_failure(job: dict, log_tail: str | None = None) -> dict:
                       "若仍不足，請將影片分成較小批次建圖（例如每次 3～5 支短片）。"],
             "can_resume": True, "suggest_diagnostics": False, "snippet": snippet,
         }
-    if "aspect ratio" in low or "aspect" in low and "mismatch" in low:
+    if "aspect ratio" in low or "aspect" in low and "mismatch" in low or "比例不同" in low:
         return {
             "title": "影片畫面比例與相機設定不符",
             "summary": "所選影片的寬高比例和指定的「相機設定」不一致（可能混到不同相機或裁切模式）。",
@@ -1787,8 +1835,8 @@ def diagnose_failure(job: dict, log_tail: str | None = None) -> dict:
     if kind == "map" and exit_code == 5:
         return {
             "title": "建圖完成但影片未完全接通",
-            "summary": "部分畫面沒有成功對齊，或不同支影片之間重疊畫面不足，導致地圖分成數塊。",
-            "steps": ["先打開已產出的 3D 預覽或報告查看哪些影片沒接上。",
+            "summary": "不同支影片之間重疊畫面不足，導致地圖分成數塊。",
+            "steps": ["按「開啟輸出資料夾」，在 MAP_REPORT.md 查看哪些影片沒接上。",
                       "建議補拍或挑選重疊區域更多的影片（讓前後段影片拍到相同地標），再重新建圖。"],
             "can_resume": False, "suggest_diagnostics": False, "snippet": snippet,
         }
@@ -1802,12 +1850,12 @@ def diagnose_failure(job: dict, log_tail: str | None = None) -> dict:
         }
     if ("not ready:" in low or "unapproved location" in low or "toolkit not set up" in low
             or "mvsformer" in low or "edm_outdoor" in low or "no module named" in low
-            or "command not found" in low or exit_code == 3):
+            or "command not found" in low or (exit_code == 3 and kind != "export")):
         return {
             "title": "系統環境或模型權重尚未就緒",
             "summary": "這台電腦缺少建圖所需的元件、顯示卡驅動或模型權重檔。",
-            "steps": ["按右上角「系統檢查」→「複製診斷結果」。",
-                      "連同下方「複製報修資訊」一併交給工程人員處理。"],
+            "steps": ["關閉程式，在終端機的 mapping 資料夾重新執行 bash 安裝.sh，完成後再開啟程式。",
+                      "仍然失敗時，按右上角「系統檢查」→「複製完整診斷報告」，連同下方「複製報修資訊」求助。"],
             "can_resume": False, "suggest_diagnostics": True, "snippet": snippet,
         }
     return {
@@ -1862,6 +1910,13 @@ def is_wsl() -> bool:
         return "microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower()
     except OSError:
         return False
+
+
+def windows_folders() -> list[Path]:
+    """The Windows folders a WSL user keeps videos and ZIPs in (drag and drop does not cross into WSLg)."""
+    return [path for name in ("Downloads", "Desktop", "Videos")
+            for path in Path("/mnt/c/Users").glob(f"*/{name}")
+            if path.parent.name not in ("Public", "Default") and path.is_dir()]
 
 
 def wsl_open_command(path: Path) -> list[str] | None:

@@ -103,7 +103,7 @@ def parse(stdout: str, stderr: str = "", returncode: int = 0) -> EngineStatus:
                             f"({facts.get('abi_error', 'type mismatch')}); {FIX_BUILD}")
     if facts.get("missing"):
         problems.append(f"engine modules missing or incompatible: {', '.join(facts['missing'])}; "
-                        "install the pins in environment/freeze_pip_pinned.txt (e.g. kornia==0.8.2)")
+                        "install the pins in environment/engine.requirements.txt (e.g. kornia==0.8.2)")
     if facts.get("retrieval") is False:
         problems.append(f"GlueMap's retrieval model (SALAD) cannot load: {facts.get('retrieval_error', '?')}; "
                         "install `pytorch-lightning==2.6.1 pytorch-metric-learning==2.9.0` into the engine env")

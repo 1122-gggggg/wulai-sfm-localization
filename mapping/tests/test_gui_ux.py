@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -118,6 +120,13 @@ def test_map_quality_summary_good_warn_and_disconnected(tmp_path: Path) -> None:
     }), encoding="utf-8")
     bad = jobs.map_quality_summary(job)
     assert bad is not None and bad["level"] == "bad" and "2 個" in bad["headline"]
+
+    (site / "map_report.json").write_text(json.dumps({
+        "images_registered": 100, "images_total": 100, "connected": True,
+        "export_problem": "camera right axes not horizontal enough (p95 8.19 deg)",
+    }), encoding="utf-8")
+    tilted = jobs.map_quality_summary(job)
+    assert tilted is not None and tilted["level"] == "warn" and "無法匯出" in tilted["headline"]
 
     moge = tmp_path / "moge_approx"
     moge.mkdir()
@@ -252,3 +261,35 @@ def test_viewer_beginner_presets_zoom_and_pan_mode() -> None:
     viewer.on_drag_update(g, 25.0, -15.0, False)
     assert viewer.yaw == yaw_before
     assert viewer.pan_x == 25.0 and viewer.pan_y == -15.0
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_only_a_plain_1280x720_shaped_camera_may_also_localize(tmp_path: Path) -> None:
+    (tmp_path / "acam").mkdir()
+    base = {"K": [[2000, 0, 960], [0, 2000, 540], [0, 0, 1]], "images_are_undistorted": True}
+    lens = {"raw_lens": {"K": base["K"], "distortion": [0.0] * 5}}
+    for size, extra, expected in (((1920, 1080), {}, "ask"), ((4000, 3000), {}, "anafi"), ((1920, 1080), lens, "anafi")):
+        (tmp_path / "acam/intrinsics.json").write_text(json.dumps(
+            {**base, **extra, "image_width": size[0], "image_height": size[1]}), encoding="utf-8")
+        assert jobs.export_camera_choice(tmp_path) == expected
+
+
+def test_failed_export_is_not_reported_as_a_broken_installation() -> None:
+    job = {"id": "e1", "kind": "export", "status": "failed", "exit_code": 3}
+    diag = jobs.diagnose_failure(job, "export-site failed: the map was filmed by different cameras")
+    assert "安裝.sh" not in " ".join(diag["steps"])
+    assert "different cameras" in diag["snippet"]
+
+
+def test_phone_video_held_upright_is_reported_upright(tmp_path: Path) -> None:
+    flat, upright = tmp_path / "flat.mp4", tmp_path / "upright.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=5:duration=1",
+                    "-c:v", "libx264", str(flat)], check=True)  # H.264 frames carry side data of their own
+    rotate = (["-metadata:s:v:0", "rotate=90"], ["-display_rotation", "90"])  # before and after FFmpeg 6
+    for before, after in ((rotate[1], []), ([], rotate[0])):
+        done = subprocess.run(["ffmpeg", "-v", "error", "-y", *before, "-i", str(flat), "-c", "copy", *after,
+                               str(upright)], capture_output=True)
+        if done.returncode == 0:
+            break
+    sizes = [(m["width"], m["height"]) for m in map(jobs._probe_video_meta, (flat, upright))]
+    assert sizes == [(320, 180), (180, 320)]

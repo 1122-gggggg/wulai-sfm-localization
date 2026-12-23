@@ -68,6 +68,8 @@ def test_simulated_launcher_is_file_only_and_never_live(tmp_path: Path) -> None:
     assert f"--video {video}" in command
     assert "--live" not in tokens
     assert "real-flight" not in command
+    # The same window can switch to the real aircraft, which reuses these arguments.
+    assert "--max-altitude-m 50 --max-distance-m 100" in command
 
 
 def test_simulated_launcher_enables_bounded_low_confidence_recovery(
