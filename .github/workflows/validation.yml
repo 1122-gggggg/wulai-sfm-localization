@@ -44,19 +44,6 @@ jobs:
             --exclude '定位演算法/deploy_code/runtime/**' \
             --exclude '定位演算法/deploy_code/sfm_direct_deploy/vendor/**' \
             --exclude 'mapping/**'
-      - name: Dependency vulnerability audit and CycloneDX SBOM
-        run: |
-          python tools/security_dependency_gate.py \
-            --config pyproject.toml \
-            --audit-json outputs/security/pip-audit.json \
-            --sbom outputs/security/sbom.cyclonedx.json
-      - name: Upload dependency audit receipts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dependency-security-receipts
-          path: outputs/security/
-          if-no-files-found: ignore
       - name: Release metadata and workspace contracts
         run: |
           missing=()
@@ -91,6 +78,20 @@ jobs:
         run: python 控制介面程式/validate_system_profiles.py
       - name: Root tests with expanded first-party coverage
         run: python -m pytest -q --timeout=300 --cov --cov-config="$GITHUB_WORKSPACE/pyproject.toml" --cov-report=term-missing
+      # Last on purpose: a newly published advisory must not hide the results of the steps above.
+      - name: Dependency vulnerability audit and CycloneDX SBOM
+        run: |
+          python tools/security_dependency_gate.py \
+            --config pyproject.toml \
+            --audit-json outputs/security/pip-audit.json \
+            --sbom outputs/security/sbom.cyclonedx.json
+      - name: Upload dependency audit receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-security-receipts
+          path: outputs/security/
+          if-no-files-found: ignore
 
   parrot-simulator:
     runs-on: ubuntu-latest
