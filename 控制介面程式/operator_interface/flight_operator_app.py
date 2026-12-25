@@ -300,6 +300,7 @@ from operator_tick import (
     _rolling_event_fps,
 )
 from operator_command_coordinator import OperatorCommandCoordinator
+from operator_gps_controller import OperatorGpsController
 from operator_shutdown import OperatorShutdownCoordinator
 from status_file_writer import publish_status_file
 
@@ -1095,6 +1096,7 @@ class OperatorApp(tk.Tk):
         self._segmentation_pipeline = PairedPresentationMetrics()
         self._e2e_fps = EndToEndFpsTracker()
         self._depth_inspector = DepthInspector(self)
+        self._gps_controller = OperatorGpsController(self)
         self.detect_every_n_frames = max(1, int(detect_every_n_frames))
         self.loc_every_n_frames = max(1, int(loc_every_n_frames))
         self.adaptive_loc_submit = bool(adaptive_loc_submit)
@@ -1737,6 +1739,7 @@ class OperatorApp(tk.Tk):
         else:
             extra.pack(side="top", anchor="w", after=row)
         self._flight_extra_inline = inline
+        self.after_idle(self._fit_control_pane)
 
     def _place_map_reset(self, _event=None) -> None:
         """Keep the ghost 重設地圖 button bottom-left, just above the AUTO error line."""
@@ -2415,6 +2418,10 @@ class OperatorApp(tk.Tk):
             command=self.toggle_detection,
         )
         self.start_detection_button.pack(side="left", padx=4, pady=3)
+        self.gps_planner_button = ttk.Button(
+            self._flight_extra_actions, text="GPS 航點規劃", command=self.open_gps_planner,
+        )
+        self.gps_planner_button.pack(side="left", padx=4, pady=3)
         flight.bind("<Configure>", self._layout_flight_extra_actions, add="+")
         self.flight_action_hint_var = DedupStringVar(
             value="請先確認場域、匯入航線並完成三項驗證，再由操作員按「自動飛行」"
@@ -2773,6 +2780,7 @@ class OperatorApp(tk.Tk):
         if key in self._nudge_keys_held:
             return
         self._cancel_integrated_auto("keyboard_nudge")
+        self._cancel_gps_mission("keyboard_nudge")
         self._nudge_keys_held.add(key)
         self._backend_command("nudge_begin", {"dir": direction})
         self._sync_keyboard_sticks()
@@ -2804,6 +2812,7 @@ class OperatorApp(tk.Tk):
 
     def _on_nudge_btn_press(self, direction: str, event=None) -> None:
         self._cancel_integrated_auto("nudge_button")
+        self._cancel_gps_mission("nudge_button")
         if event is not None:
             event.widget._nudge_down = True  # type: ignore[attr-defined]
         self._nudge_buttons_held.add(direction)
@@ -2849,6 +2858,7 @@ class OperatorApp(tk.Tk):
                     self.write_log(f"虛擬搖桿歸零失敗: {exc!r}")
             return
         self._cancel_integrated_auto("virtual_stick")
+        self._cancel_gps_mission("virtual_stick")
         try:
             sent = self._backend_command(
                 "nudge_vector",
@@ -3426,6 +3436,21 @@ class OperatorApp(tk.Tk):
             "good_streak_s": good_streak_s,
         }
 
+    def _gps_ctrl(self) -> OperatorGpsController:
+        ctrl = self.__dict__.get("_gps_controller")
+        if ctrl is None:
+            ctrl = OperatorGpsController(self)
+            self._gps_controller = ctrl
+        return ctrl
+
+    def _gps(self): return self._gps_ctrl().mission()
+    def open_gps_planner(self): return self._gps_ctrl().open_planner()
+    def _on_gps_planner_closed(self, win) -> None: self._gps_ctrl().on_planner_closed(win)
+    def start_gps_mission(self, plan, params, *, home=None, authority_pct: int = 20) -> bool: return self._gps_ctrl().start_mission(plan, params, home=home, authority_pct=authority_pct)
+    def start_gps_rtl(self, params, *, home=None, authority_pct: int = 20) -> bool: return self._gps_ctrl().start_rtl(params, home=home, authority_pct=authority_pct)
+    def switch_to_map_localization(self) -> bool: return self._gps_ctrl().switch_to_map_localization()
+    def _cancel_gps_mission(self, reason: str) -> None: self._gps_ctrl().cancel(reason)
+
     def _integrated_auto_active(self) -> bool:
         coordinator = self.__dict__.get("_integrated_autonomy")
         return bool(coordinator is not None and coordinator.phase != "DONE")
@@ -3682,10 +3707,13 @@ class OperatorApp(tk.Tk):
         )
         return True
 
-    def _cancel_integrated_auto(self, reason: str) -> None:
+    def _cancel_integrated_auto(self, reason: str, *, handoff_to_manual: bool = True) -> None:
         coordinator = self.__dict__.get("_integrated_autonomy")
         if coordinator is not None and coordinator.phase != "DONE":
-            coordinator.cancel(reason)
+            try:
+                coordinator.cancel(reason, handoff_to_manual=handoff_to_manual)
+            except TypeError:
+                coordinator.cancel(reason)
             self._set_auto_paused(False)
             self.write_log(f"AUTO 已中止：{reason}")
 
@@ -4442,14 +4470,17 @@ class OperatorApp(tk.Tk):
         if error is not None:
             if command in {"auto", "start_auto"}:
                 self._cancel_pending_auto_route_activation()
+            self._gps_ctrl().on_backend_command_finished(command, result, error)
             self.write_log(f"{command}: 失敗 {error}")
             return
         if command in {"auto", "start_auto"}:
             OperatorApp._finish_auto_route_activation(self, result)
         if result is not True and command in {"manual", "pc_control", "resume_pc", "auto", "start_auto"}:
+            self._gps_ctrl().on_backend_command_finished(command, result, error)
             self.write_log(f"{command}: 控制權變更未確認，維持實際控制狀態")
             return
         if OperatorApp._finish_control_owner_command(self, command):
+            self._gps_ctrl().on_backend_command_finished(command, result, error)
             return
         if OperatorApp._finish_flight_expectation(self, command, result):
             return
@@ -4519,6 +4550,8 @@ class OperatorApp(tk.Tk):
             "resume_pc",
         }:
             self._cancel_integrated_auto(command)
+        if command in {"auto", "start_auto", "hover", "manual", "land", "land_now", "emergency_stop", "pc_control", "resume_pc", "takeoff"}:
+            self._cancel_gps_mission(command)
         if command in {
             "manual",
             "hover",
@@ -4692,6 +4725,8 @@ class OperatorApp(tk.Tk):
                 raise ValueError("AUTO 任務進行中，禁止切換場域或航線")
         if self.__dict__.get("_route_editor_window") is not None:
             raise ValueError("請先關閉航線編輯器再切換場域")
+        if self._gps_ctrl().active or self._gps_ctrl().window_open:
+            raise ValueError("請先停止 GPS 自動導航並關閉 GPS 航點規劃視窗再切換場域")
         profile = load_site_profile(profile_path)
         self._runtime_switch_safety_check()
         return profile
@@ -4780,6 +4815,7 @@ class OperatorApp(tk.Tk):
             self.__dict__.get("start_detection_button"),
             operational and self.__dict__.get("detector") is not None,
         )
+        self._set_widget_enabled(self.__dict__.get("gps_planner_button"), operational)
         self._set_widget_enabled(
             self.__dict__.get("preflight_confirm_button"),
             False,
@@ -4831,6 +4867,7 @@ class OperatorApp(tk.Tk):
         if old_depth is not None:
             old_depth.close()
         self._depth_inspector = DepthInspector(self)
+        self._gps_ctrl().reset_for_runtime_switch()
         self.site_asset_actions.current_profile = self.site_profile_path
         if profile is not None:
             for path_attr, digest_attr in (
@@ -5530,6 +5567,8 @@ class OperatorApp(tk.Tk):
 
     def _close_shutdown_resources(self) -> None:
         """Stop dependent workers only after backend cleanup was accepted."""
+        if (gps_ctrl := self.__dict__.get("_gps_controller")) is not None:
+            gps_ctrl.stop_background()
         names = ("localizer", "detector")
         if not self._is_live_backend():
             names += ("video_stream",)
@@ -5572,6 +5611,8 @@ class OperatorApp(tk.Tk):
             depth_inspector = self.__dict__.get("_depth_inspector")
             if depth_inspector is not None:
                 depth_inspector.close()
+            if (gps_ctrl := self.__dict__.get("_gps_controller")) is not None:
+                gps_ctrl.close()
             self._shutdown_completed = True
             self.destroy()
         else:

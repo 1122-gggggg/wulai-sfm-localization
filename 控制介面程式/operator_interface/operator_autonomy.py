@@ -407,10 +407,16 @@ class DesktopRouteAutonomy:
         self._watchdog_thread.start()
         return True
 
-    def cancel(self, reason: str) -> None:
+    def cancel(self, reason: str, *, handoff_to_manual: bool = True) -> None:
         self._cancel_reason = str(reason or "operator")
         if self.phase == "ROUTE" and self._cancel_reason in {
-            "manual", "pc_control", "resume_pc", "keyboard_nudge", "nudge_button", "virtual_stick",
+            "manual",
+            "pc_control",
+            "resume_pc",
+            "keyboard_nudge",
+            "nudge_button",
+            "virtual_stick",
+            "switch_to_gps_nav",
         }:
             self.interrupted_target_index = int(self.controller.target_index)
         self._cancel.set()
@@ -422,6 +428,9 @@ class DesktopRouteAutonomy:
         handoff_reason = f"auto_cancel:{self._cancel_reason}"
         self._send_zero(handoff_reason)
         with self._manual_handoff_lock:
+            if not handoff_to_manual:
+                self._manual_handoff_attempted = True
+                return
             if not self._manual_handoff_attempted:
                 self._manual_handoff_attempted = True
                 # give_to_pilot() may wait for source readback. Cancellation is

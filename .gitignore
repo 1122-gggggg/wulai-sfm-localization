@@ -43,6 +43,8 @@ outputs/*
 執行環境/models/power_equipment_sample50_3class_yolo26n_640_aug_best.pt
 # direct 後端的執行期 scratch（placeholder manifest、EDM runtime config）。
 執行環境/direct_reloc_cache/
+# GPS 衛星底圖離線快取
+執行環境/map_tiles_cache/
 river-localization-bundle-20260831/
 river-localization-bundle-20260831.tar.zst
 river-localization-bundle-20260831.tar.zst.sha256

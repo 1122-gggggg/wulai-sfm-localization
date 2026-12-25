@@ -237,6 +237,12 @@ def _poll_backend(app: Any) -> Any | None:
                 pause_auto("backend_poll_failed")
             except Exception:  # Tier3: pause AUTO best-effort — keep fallback
                 pass
+        cancel_gps = getattr(app, "_cancel_gps_mission", None)
+        if callable(cancel_gps):
+            try:
+                cancel_gps("backend_poll_failed")
+            except Exception:  # Tier3: cancel GPS best-effort — keep fallback
+                pass
         _hover_after_poll_failure(app, incident)
         return None
 
@@ -1631,6 +1637,12 @@ def update_live_results(
         )
 
 
+def _tick_gps_controller(app: Any) -> None:
+    gps_ctrl = getattr(app, "_gps_controller", None)
+    if gps_ctrl is not None:
+        gps_ctrl.tick(time.monotonic())
+
+
 def run_tick(
     app: Any,
     *,
@@ -1666,6 +1678,7 @@ def run_tick(
         _fail_safe_dead_localizer(app)
         stage = profile.next("handle_stick_override")
         _handle_stick_override(app, state)
+        _tick_gps_controller(app)
         if getattr(app, "localizer", None) is None:
             app.video_frame_fresh = False
         stage = profile.next("update_boot_lock")
