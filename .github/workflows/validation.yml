@@ -68,6 +68,7 @@ jobs:
             python tools/package_manifest.py verify --root .
           fi
           python 定位演算法/validation/check_runtime_mirrors.py
+          mkdir -p outputs  # runtime output folder; a fresh checkout does not have it
           python tools/workspace_audit.py --strict-output-names --no-sizes
           python 定位演算法/validation/monitor_hardware.py \
             --output - --samples 1 --interval 0.01
