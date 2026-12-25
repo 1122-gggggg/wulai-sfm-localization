@@ -3,6 +3,8 @@ from argparse import Namespace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from anafi_pcmd_sim import cli
 from anafi_pcmd_sim.assessment import DirectionalCriteria
 from anafi_pcmd_sim.cli import build_parser, main
@@ -41,6 +43,7 @@ def test_run_can_opt_in_to_the_unreal_window() -> None:
     assert args.show_window is True
 
 
+@pytest.mark.usefixtures("private_firmware")
 def test_route_dry_run_prints_ten_points_and_a_bounded_spawn(capsys) -> None:
     exit_code = main(["route", "--dry-run", "--seed", "42", "--show-window"])
 
@@ -54,6 +57,7 @@ def test_route_dry_run_prints_ten_points_and_a_bounded_spawn(capsys) -> None:
     )
 
 
+@pytest.mark.usefixtures("private_firmware")
 def test_route_truth_only_dry_run_reports_no_localization_error(capsys) -> None:
     exit_code = main(["route", "--dry-run", "--truth-only", "--seed", "42"])
 
@@ -64,6 +68,7 @@ def test_route_truth_only_dry_run_reports_no_localization_error(capsys) -> None:
     assert payload["controller"]["error_model"]["localization_dropout_probability"] == 0.0
 
 
+@pytest.mark.usefixtures("private_firmware")
 def test_route_custom_waypoints_dry_run_keeps_explicit_metres(capsys, tmp_path) -> None:
     points = tmp_path / "points.txt"
     points.write_text("0,0,1.5\n1,0,1.5\n", encoding="utf-8")
@@ -78,6 +83,7 @@ def test_route_custom_waypoints_dry_run_keeps_explicit_metres(capsys, tmp_path) 
     ]
 
 
+@pytest.mark.usefixtures("private_firmware")
 def test_route_error_knobs_override_defaults_in_dry_run(capsys) -> None:
     exit_code = main(
         [
@@ -121,6 +127,7 @@ def test_route_truth_only_rejects_stress_and_overrides() -> None:
     assert with_wind_interval == 2
 
 
+@pytest.mark.usefixtures("private_firmware")
 def test_route_truth_only_accepts_wind_max_only(capsys) -> None:
     exit_code = main(["route", "--dry-run", "--truth-only", "--wind-max-m", "0.4"])
 

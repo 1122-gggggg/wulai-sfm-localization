@@ -1486,17 +1486,29 @@ class RouteEditorWindow(tk.Toplevel):
             self.status_var.set("請先完成或取消電線編輯，再選取電線刪除")
         self.canvas.focus_set()
 
+    def _undo_redo_wire(self, shift) -> None:
+        self._cancel_pending_single_click()
+        changed = self.wires.redo() if shift else self.wires.undo()
+        self._wire_numeric = ""
+        self._wire_create_armed = False
+        self.status_var.set(("已重做" if shift else "已復原") if changed else "沒有可復原／重做的電線修改")
+        self._refresh_wire_labels()
+        self.request_redraw()
+
+    def _type_wire_numeric(self, event, key) -> None:
+        char = getattr(event, "char", "")
+        if key == "backspace":
+            self._wire_numeric = self._wire_numeric[:-1]
+            self._preview_wire_edit()
+        elif char and char in "0123456789.-+":
+            self._wire_numeric += char
+            self._preview_wire_edit()
+
     def _on_wire_key(self, event, key, ctrl, shift) -> str:
         if key == "escape":
             self._wire_escape()
         elif ctrl and key == "z":
-            self._cancel_pending_single_click()
-            changed = self.wires.redo() if shift else self.wires.undo()
-            self._wire_numeric = ""
-            self._wire_create_armed = False
-            self.status_var.set(("已重做" if shift else "已復原") if changed else "沒有可復原／重做的電線修改")
-            self._refresh_wire_labels()
-            self.request_redraw()
+            self._undo_redo_wire(shift)
         elif not ctrl and key == "g" and not self.wires.editing:
             self._begin_wire_move()
         elif not ctrl and key == "s" and not self.wires.editing:
@@ -1507,13 +1519,7 @@ class RouteEditorWindow(tk.Toplevel):
         elif key in {"return", "kp_enter"} and self.wires.editing:
             self._confirm_wire_edit()
         elif self.wires.editing and not ctrl:
-            char = getattr(event, "char", "")
-            if key == "backspace":
-                self._wire_numeric = self._wire_numeric[:-1]
-                self._preview_wire_edit()
-            elif char and char in "0123456789.-+":
-                self._wire_numeric += char
-                self._preview_wire_edit()
+            self._type_wire_numeric(event, key)
         elif key == "delete":
             self._delete_wire()
         return "break"

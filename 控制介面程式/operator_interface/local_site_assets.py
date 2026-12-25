@@ -1062,6 +1062,9 @@ def _run_deploy_inspector(
         raise ValueError(f"deploy asset inspector failed for {path}: {exc}") from exc
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout).strip()[-2000:]
+        # The whole traceback stays in the terminal; the window shows only the reason.
+        print(detail, file=sys.stderr, flush=True)
+        detail = detail.splitlines()[-1] if detail else "no output"
         raise ValueError(
             f"deploy asset inspector rejected {path} (exit {completed.returncode}): {detail}"
         )
@@ -1317,6 +1320,35 @@ def _package_asset_path(root: Path, base: Path, value: object) -> Path:
     return path
 
 
+def _required_profile_paths(profile: SiteProfile) -> set[Path]:
+    paths: set[Path] = set()
+    for key, _label in _REQUIRED_ASSETS:
+        path = getattr(profile, key)
+        if path is None:
+            raise ValueError(f"site package is missing required {key}")
+        paths.add(path)
+    return paths
+
+
+def _bundle_directory_files(directory: Path) -> set[Path]:
+    if not directory.is_dir():
+        raise ValueError(f"bundle asset directory is missing: {directory}")
+    paths: set[Path] = set()
+    for parent, subdirs, files in os.walk(directory):
+        parent_path = Path(parent)
+        for name in (*subdirs, *files):
+            if (parent_path / name).is_symlink():
+                raise ValueError(f"bundle asset must not use symlinks: {parent_path / name}")
+        paths.update(parent_path / name for name in files)
+    return paths
+
+
+def _require_regular_files(paths: set[Path]) -> None:
+    for path in paths:
+        if not path.is_file():
+            raise ValueError(f"site package file is missing or not a regular file: {path}")
+
+
 @_package_check()
 def _site_package_contents(profile: SiteProfile) -> tuple[set[Path], set[Path]]:
     """Collect only localization assets, retaining paths relative to the profile."""
@@ -1340,12 +1372,7 @@ def _site_package_contents(profile: SiteProfile) -> tuple[set[Path], set[Path]]:
         or not isinstance(model_hashes, dict)
     ):
         raise ValueError(f"invalid direct bundle asset declarations: {bundle}")
-    paths: set[Path] = set()
-    for key, _label in _REQUIRED_ASSETS:
-        path = getattr(profile, key)
-        if path is None:
-            raise ValueError(f"site package is missing required {key}")
-        paths.add(path)
+    paths = _required_profile_paths(profile)
     paths.update(bundle_path(entry.get("path")) for entry in declared)
     model = bundle_path(raw.get("model_dir"))
     paths.update(_package_asset_path(root, model, name) for name in model_hashes)
@@ -1366,19 +1393,10 @@ def _site_package_contents(profile: SiteProfile) -> tuple[set[Path], set[Path]]:
     if raw.get("reference_depth_dir") is not None:
         dirs.add(bundle_path(raw["reference_depth_dir"]))
     for directory in dirs:
-        if not directory.is_dir():
-            raise ValueError(f"bundle asset directory is missing: {directory}")
-        for parent, subdirs, files in os.walk(directory):
-            parent_path = Path(parent)
-            for name in (*subdirs, *files):
-                if (parent_path / name).is_symlink():
-                    raise ValueError(f"bundle asset must not use symlinks: {parent_path / name}")
-            paths.update(parent_path / name for name in files)
+        paths.update(_bundle_directory_files(directory))
     if profile.source in paths:
         raise ValueError("direct bundle may not use site_profile.json as a data file")
-    for path in paths:
-        if not path.is_file():
-            raise ValueError(f"site package file is missing or not a regular file: {path}")
+    _require_regular_files(paths)
     return paths, dirs
 
 

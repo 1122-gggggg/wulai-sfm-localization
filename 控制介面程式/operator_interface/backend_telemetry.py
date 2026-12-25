@@ -39,6 +39,24 @@ def _map_entry(state, key_field: str, key: int) -> dict | None:
     return None
 
 
+def _wrap_angle(angle: float) -> float:
+    return (angle + math.pi) % (2 * math.pi) - math.pi
+
+
+def _interpolate_bracket(before, after, capture, *, angular) -> tuple:
+    alpha = (capture - before[-1]) / (after[-1] - before[-1])
+    values = []
+    for start, end in zip(before[:3], after[:3]):
+        delta = end - start
+        if angular:
+            delta = _wrap_angle(delta)
+        value = start + alpha * delta
+        if angular:
+            value = _wrap_angle(value)
+        values.append(value)
+    return tuple(values)
+
+
 def telemetry_event_observation(
     drone,
     message: Any,
@@ -230,17 +248,8 @@ class MotionEventHistory:
             and capture - before[-1] <= MAX_FUSED_SYNC_ERROR_S
             and after[-1] - capture <= MAX_FUSED_SYNC_ERROR_S
         ):
-            alpha = (capture - before[-1]) / (after[-1] - before[-1])
-            values = []
-            for start, end in zip(before[:3], after[:3]):
-                delta = end - start
-                if angular:
-                    delta = (delta + math.pi) % (2 * math.pi) - math.pi
-                value = start + alpha * delta
-                if angular:
-                    value = (value + math.pi) % (2 * math.pi) - math.pi
-                values.append(value)
-            return tuple(values), capture, (before[-1], after[-1])
+            values = _interpolate_bracket(before, after, capture, angular=angular)
+            return values, capture, (before[-1], after[-1])
         # No valid bracket: use only the nearest actual event, with its
         # original stamp. Never extrapolate or restamp a stale measurement.
         candidates = tuple(row for row in (before, after) if row is not None)

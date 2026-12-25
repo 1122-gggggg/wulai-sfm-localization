@@ -2998,7 +2998,7 @@ class App(Gtk.Window):
                 self.transfer_hint.set_text(
                     f"✓ 要交給定位電腦的檔案：{path.name}（只需要這一個）\n"
                     "① 按「開啟輸出資料夾」找到它，用隨身碟或雲端硬碟複製到定位電腦，不必解壓縮。\n"
-                    "② 在定位電腦執行 bash 一鍵啟動.sh，按「匯入地圖 ZIP…」或「＋ 新增地圖」選它。"
+                    "② 在定位電腦執行 bash 一鍵啟動.sh，按「匯入地圖 ZIP…」選它。"
                 )
                 self.transfer_box.show()
                 self.result_stack.set_visible_child_name("files")

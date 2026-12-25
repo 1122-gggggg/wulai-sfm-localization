@@ -57,7 +57,9 @@ def doctor(paths: Paths) -> list[tuple[str, bool, str]]:
 def cmd_doctor(args: argparse.Namespace) -> int:
     rows = doctor(load_paths())
     for name, ok, detail in rows:
-        say(f"  [{'ok' if ok else 'FAIL'}] {name}: {detail}")
+        # A missing optional feature must not read as a failed install.
+        status = "ok" if ok else "略過（選配，不影響使用）" if name.startswith(OPTIONAL_ROWS) else "FAIL"
+        say(f"  [{status}] {name}: {detail}")
     blockers = [name for name, ok, _ in rows if not ok and not name.startswith(OPTIONAL_ROWS)]
     say("ready" if not blockers else f"not ready: {', '.join(blockers)}")
     return 0 if not blockers else 1

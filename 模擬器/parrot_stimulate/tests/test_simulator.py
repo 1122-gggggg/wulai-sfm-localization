@@ -39,6 +39,7 @@ def test_sphinx_command_accepts_a_pinned_local_firmware_path(tmp_path: Path) -> 
     assert any(str(firmware) in item for item in command)
 
 
+@pytest.mark.usefixtures("private_firmware")
 def test_sphinx_command_accepts_a_route_spawn_pose(tmp_path: Path) -> None:
     pose = "1.25 -2.5 0.2 0 0 1.5708"
     command = build_sphinx_command(tmp_path, spawn_pose=pose)
@@ -46,6 +47,7 @@ def test_sphinx_command_accepts_a_route_spawn_pose(tmp_path: Path) -> None:
     assert any(f"::pose={pose}" in item for item in command)
 
 
+@pytest.mark.usefixtures("private_firmware")
 def test_sphinx_command_can_disable_the_unused_front_camera(tmp_path: Path) -> None:
     command = build_sphinx_command(tmp_path, disable_front_camera=True)
 

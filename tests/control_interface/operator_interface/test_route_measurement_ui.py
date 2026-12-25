@@ -14,6 +14,7 @@ from route_editor_controller import OrthoView, RouteEditorController
 from route_editor_model import MapDistanceScale, RouteDocument
 from route_editor_objects import ObjectBoxController
 from route_editor_window import RouteEditorWindow
+from route_editor_wires import WireController
 
 
 class Variable:
@@ -107,6 +108,10 @@ def make_editor(points=(), scale=None):
         _boxing=False,
         _box_draw_start=None,
         _box_rectangle=None,
+        wires=WireController([]),
+        _wiring=False,
+        _wire_create_armed=False,
+        _wire_numeric="",
         profile=SimpleNamespace(display_name="yard"),
         distance_scale=scale,
         distance_scale_loader=lambda profile: scale,
@@ -144,15 +149,17 @@ def make_editor(points=(), scale=None):
     for name in (
         "mode_var", "selection_var", "distance_scale_var", "measurement_var",
         "route_total_var", "status_var", "title_var", "map_status_var", "save_note_var",
+        "wire_info_var",
     ):
         setattr(editor, name, Variable(""))
     editor.measurement_mode_var = Variable(False)
     editor.marking_mode_var = Variable(False)
+    editor.wire_mode_var = Variable(False)
     editor.arrive_radius_var = Variable(0.02)
     editor.show_arrive_var = Variable(False)
     for name in (
         "finish_button", "marking_mode_button", "measurement_mode_button",
-        "save_button", "ply_button",
+        "save_button", "ply_button", "wire_mode_button",
     ):
         setattr(editor, name, Widget())
     editor._sync_point_radius_box = lambda: None
@@ -183,7 +190,7 @@ def make_editor(points=(), scale=None):
         "_handle_undo_redo", "_update_move_preview", "finish_layout", "on_motion",
         "on_left_press", "on_left_drag", "on_left_release", "on_left_double",
         "_poll_map_load", "_aligned_map_points", "on_key", "_repair_look_at_references",
-        "_clear_object_rectangle",
+        "_clear_object_rectangle", "_refresh_wire_labels", "_leave_wire_mode",
     ):
         setattr(editor, name, MethodType(getattr(RouteEditorWindow, name), editor))
     editor._nearest_waypoint = lambda x, y: None

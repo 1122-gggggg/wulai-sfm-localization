@@ -21,6 +21,9 @@ SCRIPT = (
 )
 APP = SCRIPT.with_name("flight_operator_app.py")
 PACKAGE_MANIFEST_TOOL = SCRIPT.parents[2] / "tools" / "package_manifest.py"
+# The launcher accepts a remote-style display as given, so these tests do not
+# depend on a local X server (hosted CI has none).
+HEADLESS_DISPLAY = "launcher-test.invalid:0"
 LAUNCH_ENV = {
     "CTRL",
     "DISPLAY",
@@ -54,6 +57,7 @@ def run_launcher(*args: str, **overrides: str) -> subprocess.CompletedProcess[st
     for name in LAUNCH_ENV:
         env.pop(name, None)
     env.update({
+        "DISPLAY": HEADLESS_DISPLAY,
         "SFM_LAUNCH_DRY_RUN": "1",
         "SFM_UI_PYTHON": sys.executable,
         "SFM_MISSION_SELECTION": "offline-shell-fixture",
@@ -820,6 +824,7 @@ def test_live_max_performance_forwards_signal_before_restoring(
         "BATTERY_STATE": str(battery_state),
         "CALL_LOG": str(call_log),
         "CTRL": "drone",
+        "DISPLAY": HEADLESS_DISPLAY,
         "IP": "192.168.42.1",
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "POWER_STATE": str(power_state),

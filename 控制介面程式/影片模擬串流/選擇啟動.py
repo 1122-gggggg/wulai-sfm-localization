@@ -269,11 +269,15 @@ def import_site_zip(root: Path, archive: Path) -> Path:
     from local_site_assets import LocalSitePackageProvider, extract_site_zip
 
     extracted = None
+    step = "第 1 步「解開 ZIP」"
+    advice = "請重新複製這個 ZIP（不要自己解壓縮），並確認硬碟有足夠空間。"
     try:
         extracted = extract_site_zip(archive)
+        step = "第 2 步「檢查地圖並建立檢索資料」"
+        advice = "請在建圖電腦重新匯出；仍失敗時把這段訊息拍照傳給維護者。"
         return LocalSitePackageProvider(root / EXPANSION_SITES_DIR).import_folder(extracted).profile_path
-    except (OSError, ValueError) as exc:
-        raise SelectionError(f"無法匯入 {archive.name}：{exc}") from exc
+    except Exception as exc:  # the GPU step raises RuntimeError; every failure names its step
+        raise SelectionError(f"匯入 {archive.name} 失敗，停在{step}：{exc}\n{advice}") from exc
     finally:
         if extracted is not None:
             shutil.rmtree(extracted, ignore_errors=True)
@@ -309,6 +313,7 @@ def _import_in_background(app, root: Path, status, buttons: list, finish) -> Non
         elif isinstance(outcome[0], Path):
             finish(outcome[0])
         else:
+            print(f"[選擇介面] ERROR: {outcome[0]}", file=sys.stderr, flush=True)
             status.set(str(outcome[0]))
             for button in buttons:
                 button.configure(state="normal")
@@ -333,8 +338,11 @@ def _site_window(app, root: Path, profiles: list[tuple[Path, object]], finish) -
         listing.insert("end", f"{profile.display_name}（{path.parent.name}）")
     listing.selection_set(0)
     listing.pack(fill="both", expand=True, padx=14)
-    status = tk.StringVar(value="" if profiles else "這台電腦還沒有地圖，請匯入建圖電腦產生的 ZIP。")
-    tk.Label(app, textvariable=status, wraplength=520, justify="left").pack(anchor="w", padx=14, pady=6)
+    status = tk.StringVar(value=(
+        "要用自己的地圖：按「匯入地圖 ZIP…」，選建圖電腦產生的「定位地圖_…zip」。匯入過的地圖下次直接出現在清單裡。"
+        if profiles else "這台電腦還沒有地圖，請按「匯入地圖 ZIP…」，選建圖電腦產生的「定位地圖_…zip」。"
+    ))
+    tk.Label(app, textvariable=status, wraplength=560, justify="left").pack(anchor="w", padx=14, pady=6)
 
     def confirm(_event=None) -> None:
         if listing.curselection():
@@ -384,6 +392,16 @@ def matching_video(root: Path, profile) -> Path | None:
     return videos[0] if len(videos) == 1 else None
 
 
+def video_folder(root: Path) -> Path:
+    """Where the file chooser opens: a recording of the user's own site is usually a download."""
+    operator_dir = str(root / "控制介面程式" / "operator_interface")
+    if operator_dir not in sys.path:
+        sys.path.insert(0, operator_dir)
+    from local_site_assets import download_folders
+
+    return next(iter(download_folders()), root / "模擬器/測試影片")
+
+
 def select_inputs(
     root: Path,
     *,
@@ -396,8 +414,8 @@ def select_inputs(
         map_path is not None and map_path.suffix.lower() == ".json"
     )
     if profile_path is None and map_path is None:
-        profiles = discover_profiles(root)
-        profile_path = profiles[0][0] if len(profiles) == 1 else choose_site(root, profiles)
+        # Always listed, even with only the demo map: importing a ZIP starts here.
+        profile_path = choose_site(root, discover_profiles(root))
         chosen = load_profile(profile_path)
         video_path = video_path or matching_video(root, chosen)
         map_sha = chosen.asset_sha256.map_ply
@@ -417,8 +435,8 @@ def select_inputs(
     if video_path is None:
         video_path = choose_file(
             root,
-            title=f"選擇 {profile.site_id} 的模擬影片",
-            initialdir=root / "模擬器/測試影片",
+            title=f"選擇要定位的影片（必須和地圖 {profile.site_id} 是同一個場域）",
+            initialdir=video_folder(root),
             filetypes=[
                 ("模擬影片", "*.mp4 *.MP4 *.mov *.MOV *.mkv *.MKV"),
                 ("所有檔案", "*"),
