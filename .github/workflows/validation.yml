@@ -18,6 +18,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+      - name: Install system libraries the tests load
+        run: |
+          # Olympe imports SDL2; the operator HUD needs a CJK font.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-2.0-0 fonts-noto-cjk
       - name: Install hash-locked test dependencies
         run: python -m pip install --require-hashes -r requirements/test-lock.txt
       - name: Install hash-locked quality dependencies
@@ -39,19 +44,6 @@ jobs:
             --exclude '定位演算法/deploy_code/runtime/**' \
             --exclude '定位演算法/deploy_code/sfm_direct_deploy/vendor/**' \
             --exclude 'mapping/**'
-      - name: Dependency vulnerability audit and CycloneDX SBOM
-        run: |
-          python tools/security_dependency_gate.py \
-            --config pyproject.toml \
-            --audit-json outputs/security/pip-audit.json \
-            --sbom outputs/security/sbom.cyclonedx.json
-      - name: Upload dependency audit receipts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dependency-security-receipts
-          path: outputs/security/
-          if-no-files-found: ignore
       - name: Release metadata and workspace contracts
         run: |
           missing=()
@@ -76,6 +68,7 @@ jobs:
             python tools/package_manifest.py verify --root .
           fi
           python 定位演算法/validation/check_runtime_mirrors.py
+          mkdir -p outputs  # runtime output folder; a fresh checkout does not have it
           python tools/workspace_audit.py --strict-output-names --no-sizes
           python 定位演算法/validation/monitor_hardware.py \
             --output - --samples 1 --interval 0.01
@@ -86,6 +79,20 @@ jobs:
         run: python 控制介面程式/validate_system_profiles.py
       - name: Root tests with expanded first-party coverage
         run: python -m pytest -q --timeout=300 --cov --cov-config="$GITHUB_WORKSPACE/pyproject.toml" --cov-report=term-missing
+      # Last on purpose: a newly published advisory must not hide the results of the steps above.
+      - name: Dependency vulnerability audit and CycloneDX SBOM
+        run: |
+          python tools/security_dependency_gate.py \
+            --config pyproject.toml \
+            --audit-json outputs/security/pip-audit.json \
+            --sbom outputs/security/sbom.cyclonedx.json
+      - name: Upload dependency audit receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-security-receipts
+          path: outputs/security/
+          if-no-files-found: ignore
 
   parrot-simulator:
     runs-on: ubuntu-latest
@@ -142,10 +149,32 @@ jobs:
               "${non_ignored_missing[@]}" >&2
             exit 1
           fi
+          # MANIFEST.tsv is source-only; the exporter also needs the external
+          # weights listed in RUNTIME_ARTIFACTS.json. Absent means not on disk or
+          # still a Git LFS pointer. A present but wrong file is left for the
+          # exporter to reject.
+          python - > "$RUNNER_TEMP/absent_artifacts.txt" <<'PY'
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "tools")
+          from export_simulator_package import load_runtime_artifacts
+
+          for artifact in load_runtime_artifacts("."):
+              path = Path(artifact.path)
+              if path.is_file():
+                  with path.open("rb") as stream:
+                      if not stream.read(64).startswith(b"version https://git-lfs"):
+                          continue
+              print(artifact.path)
+          PY
+          mapfile -t absent_artifacts < "$RUNNER_TEMP/absent_artifacts.txt"
+          missing+=("${absent_artifacts[@]}")
           if ((${#missing[@]})); then
             echo 'complete=false' >> "$GITHUB_OUTPUT"
-            echo '::notice::Portable export deferred: source MANIFEST.tsv contains private ignored assets absent from hosted CI.'
-            printf 'Missing private files (first 20):\n- %s\n' "${missing[@]:0:20}"
+            echo '::notice::Portable export deferred: release assets or runtime artifacts are absent from hosted CI.'
+            echo 'Missing files (first 20):'
+            printf -- '- %s\n' "${missing[@]:0:20}"
           else
             echo 'complete=true' >> "$GITHUB_OUTPUT"
           fi

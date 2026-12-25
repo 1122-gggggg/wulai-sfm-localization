@@ -91,6 +91,7 @@ def test_object_g_z_confirm_cancel_undo_redo_repaint_only_pristine_cached_cloud(
     import route_editor_window as rew
     from route_editor_controller import RouteEditorController
     from route_editor_rendering import PointCloudRenderer, cloud_raster_key
+    from route_editor_wires import WireController
 
     objects = ObjectBoxController([
         {"center": [0.0, 0.0, 0.0], "size": [2.0, 4.0, 6.0]},
@@ -98,6 +99,8 @@ def test_object_g_z_confirm_cancel_undo_redo_repaint_only_pristine_cached_cloud(
     editor = _scale_editor(objects, (400, 300), (400, 250))
     editor.view.front()
     editor.controller = RouteEditorController()
+    editor.wires = WireController([])
+    editor._wiring = False
     editor.measurement_points = []
     editor._boxing = True
     editor._box_draw_start = None
@@ -127,7 +130,7 @@ def test_object_g_z_confirm_cancel_undo_redo_repaint_only_pristine_cached_cloud(
     monkeypatch.setattr(rew.ImageTk, "PhotoImage", lambda image: image.copy())
     for name in (
         "request_redraw", "_redraw", "_current_raster_key", "_paint_render",
-        "_draw_axes", "_draw_route", "_draw_measurement", "_draw_object_boxes",
+        "_draw_axes", "_draw_route", "_draw_measurement", "_draw_object_boxes", "_draw_wires",
         "_finish_object_transform", "_object_escape", "_object_undo_redo",
     ):
         setattr(editor, name, MethodType(getattr(RouteEditorWindow, name), editor))

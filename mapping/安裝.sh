@@ -8,6 +8,26 @@ MAMBA="$TP/tools/micromamba"
 MAMBA_URL=https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-linux-64
 MAMBA_SHA=73ffc9f5294c552c6abf3c647a014e3076a19e6dccd01286302e923a1cba9d1d
 
+log="$HERE/安裝紀錄.log"
+step="第 0 步「檢查電腦」"
+hint="照上面「無法繼續」那一行處理。"
+on_exit() {
+  local status=$?
+  [ "$status" = 0 ] && return
+  printf '\n[安裝] ✗ 失敗在%s。\n[安裝]   怎麼辦：%s\n[安裝]   處理好後重新執行 bash 安裝.sh，已完成的部分不會重做。\n[安裝]   仍然失敗時，把這個檔案傳給維護者：%s\n' \
+    "$step" "$hint" "$log" >&2
+}
+trap on_exit EXIT
+# Errors also go to the log; progress bars stay on the terminal.
+: >"$log"
+exec 2> >(tee -a "$log" >&2)
+begin() {  # begin N title hint
+  step="第 $1 步「$2」"
+  hint="$3"
+  echo "[安裝] $1/5 $2"
+  echo "[安裝] $1/5 $2" >>"$log"
+}
+
 fail() { printf '[安裝] 無法繼續：%s\n' "$@" >&2; exit 1; }
 wsl() { grep -qi microsoft /proc/version; }
 
@@ -43,17 +63,18 @@ retry() {
     echo "[安裝] 沒有成功（可能是網路中斷），重試中（$attempt/3）" >&2
     sleep 5
   done
-  fail "這一步沒有完成。請檢查網路後重新執行 bash 安裝.sh，會接著做；一直失敗時請把上面的訊息交給維護者。"
+  return 1
 }
 export PIP_TIMEOUT=120
 
 sudo=(); [ "$(id -u)" = 0 ] || sudo=(sudo)
-echo "[安裝] 1/5 系統套件（可能會要求輸入你的登入密碼，輸入時畫面不會顯示）"
+begin 1 "系統套件" "確認網路正常、登入密碼打對。剛開機時系統可能正在自動更新（訊息含 lock），等 10 分鐘再試。"
+echo "[安裝] 可能會要求輸入你的登入密碼，輸入時畫面不會顯示"
 "${sudo[@]}" apt-get update
 "${sudo[@]}" apt-get install -y git curl wget ca-certificates ffmpeg zstd zenity build-essential libsm6 \
   python3-gi gir1.2-gtk-3.0 python3-numpy fonts-noto-cjk xdg-user-dirs
 
-echo "[安裝] 2/5 建圖引擎的 Python 環境"
+begin 2 "建圖引擎的 Python 環境" "確認網路正常、硬碟還有 40 GB 以上，再重新執行。"
 if ! echo "$MAMBA_SHA  $MAMBA" | sha256sum --check --status 2>/dev/null; then
   mkdir -p "$TP/tools"
   curl -fL --retry 5 -o "$MAMBA" "$MAMBA_URL"
@@ -68,17 +89,17 @@ if [ ! -f "$ENV/.created" ]; then
   touch "$ENV/.created"
 fi
 
-echo "[安裝] 3/5 引擎套件（下載約 5 GB）"
+begin 3 "引擎套件（下載約 5 GB）" "確認網路正常、硬碟空間足夠，再重新執行。"
 retry "$ENV/bin/python" -m pip install --no-input -r "$HERE/environment/engine.requirements.txt"
 
-echo "[安裝] 4/5 引擎原始碼、模型權重（下載約 8 GB）與編譯"
+begin 4 "引擎原始碼、模型權重（下載約 8 GB）與編譯" "下載中斷時確認網路能連到 github.com 和 huggingface.co，再重新執行。"
 retry bash "$HERE/scripts/setup.sh"
 "$MAMBA" run -p "$ENV" bash "$HERE/scripts/setup.sh" --build --no-checkpoints \
-  || fail "編譯或檢查建圖引擎失敗，這不是網路問題。請把上面的訊息交給維護者。"
+  || { hint="這是編譯或引擎檢查失敗，不是網路問題。請直接把紀錄檔傳給維護者。"; exit 1; }
 # GlueMap fetches this backbone on the first run; get it now so mapping works offline.
 retry "$ENV/bin/python" -c "import torch; torch.hub.load('facebookresearch/dinov2', 'dinov2_vitb14', trust_repo=True)"
 
-echo "[安裝] 5/5 檢查"
+begin 5 "檢查" "上面標示失敗的檢查項目就是問題所在，請把紀錄檔傳給維護者。"
 "$HERE/run.sh" doctor
 if wsl; then
   echo "[安裝] 全部完成。啟動：bash gui.sh（或在 Windows 雙擊 mapping 資料夾裡的「開啟地圖工作台.cmd」）"

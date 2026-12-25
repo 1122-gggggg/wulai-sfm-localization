@@ -179,9 +179,17 @@ def _installed(tmp_path: Path, monkeypatch, *site_ids: str) -> list[Path]:
     return list(profiles)
 
 
-def test_single_installed_map_starts_with_its_own_clip_without_asking(tmp_path, monkeypatch) -> None:
+def test_single_installed_map_is_still_listed_so_a_zip_can_be_imported(tmp_path, monkeypatch) -> None:
     (profile,) = _installed(tmp_path, monkeypatch, "demo_20261223")
+    listed: list[list[Path]] = []
+
+    def choose(_root, profiles):
+        listed.append([path for path, _profile in profiles])
+        return profile
+
+    monkeypatch.setattr(MODULE, "choose_site", choose)
     selected, _map, video = MODULE.select_inputs(tmp_path)
+    assert listed == [[profile]]
     assert (selected, video.name) == (profile, "demo.mp4")
 
 
@@ -248,6 +256,7 @@ def test_mode_is_only_assumed_when_no_expansion_package_matches(
     )
     path = tmp_path / "site_profile.json"
     seen: list[str | None] = []
+    monkeypatch.setattr(MODULE, "choose_site", lambda _root, _profiles: path)
     monkeypatch.setattr(MODULE, "discover_profiles", lambda _root: [(path, profile)])
     monkeypatch.setattr(MODULE, "discover_expansion_profiles", lambda _root: [(path, profile)] * matches)
     monkeypatch.setattr(MODULE, "load_profile", lambda _path: profile)
