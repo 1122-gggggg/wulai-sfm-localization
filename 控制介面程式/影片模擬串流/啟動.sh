@@ -288,7 +288,12 @@ if [[ "$DRY_RUN" == "0" ]]; then
     --site-profile "$SITE_PROFILE" \
     --video "$VIDEO_PATH" \
     --check-runtime \
-    --full-runtime
+    --full-runtime || {
+    status=$?
+    echo "[影片模擬串流] ✗ 啟動前檢查失敗：原因在上面的「[simulator-preflight] ERROR」那幾行。" >&2
+    echo "[影片模擬串流]   提到 CUDA 代表用不到 NVIDIA 顯示卡：更新驅動程式並重新開機（Windows 使用者在 Windows 裡更新）。" >&2
+    exit "$status"
+  }
 fi
 
 ARGS=(

@@ -150,6 +150,7 @@ bash 一鍵啟動.sh
 | `請勿使用 GitHub 的 Download ZIP` | 刪掉資料夾，改用第 2 節的 `git clone` |
 | `無法下載 …` | 檢查網路後重新執行 `bash 安裝.sh` |
 | `找不到可用的本機 X/XWayland DISPLAY`、視窗沒有出現 | Windows：在 PowerShell 執行 `wsl --update` 和 `wsl --shutdown`，再重開 Ubuntu |
+| `啟動前檢查失敗` | 原因在上面的 `[simulator-preflight] ERROR` 那幾行。提到 `CUDA` 代表用不到 NVIDIA 顯示卡：更新驅動程式並重新開機（Windows 使用者在 Windows 裡更新） |
 | `匯入 … 失敗，停在第幾步` | 見第 4 節「匯入失敗時」 |
 | 影片在播，但一直是 `LOST` | 影片和地圖不是同一個場域、不是用 ANAFI 拍的，或畫面太晃、太暗 |
 
