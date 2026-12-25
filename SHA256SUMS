@@ -2,7 +2,7 @@
 c44b05530604f82f97cfbc7d4e164af3bc8c4a5d15ce773215177acac4185ea3  ./.github/workflows/validation.yml
 90d1557e55d0c4aa44e7d500a208361ec9cba101c0d297b5edc5496716ac8581  ./.gitignore
 0026e4cb79dd0a06ebce14e6865d2059a61bc0bf4961eabcb2b4655f82718890  ./AGENTS.md
-093a203347ec51310277448d38de0e891aea1e58e88e14991276fb1d1246ab0a  ./README.md
+a771fd8d43606c301bdf744813a066cb5a0bf94d71442522b10397ac412664b2  ./README.md
 6e406a14850d9ed9bca4da776b38cbbb2449357ec74ad9aa69bc214a0c3761fb  ./RUNTIME_ARTIFACTS.json
 e5686cba39b665417e782b654ebf2354dd3cd07d4e0cb356c54a3855a3dae3d4  ./intrinsics.json
 74bdfe96928d86a76c7e03f839a936466f686872e1b91d7bc200b8b952bfa4e8  ./pyproject.toml
@@ -286,7 +286,7 @@ e38fa3b12e1ae816cb3956f1d138b5b4a92ecb471120bda708a829936345b8f2  ./一鍵啟動
 176363a4de409b926f8c9b554d350b21398d334c7c6cebb181d493c59c20fd5c  ./執行環境/wheels/moge-2.0.0-py3-none-any.whl
 a7fbb352765662b22e7cfc50b6d47548e79d13726afc91d696768c0ce480a849  ./執行環境/wheels/poselib-3.0.0-cp310-cp310-linux_x86_64.whl
 e426f98cd2bf8fdeed6c3377cc574dc4f1d7c1b865664447edaa31977db69da3  ./執行環境/wheels/utils3d-1.3-py3-none-any.whl
-a116b24d5e109d3ed43ff1214fd7c1cea8d582ce67dbe0846406a89fc7d28c3b  ./安裝.sh
+6332de8662baab741966349ec12a33b91407ac32208094ab57b656a136af6f88  ./安裝.sh
 fcd3f682c3f0e8d65816f540e24668bb5642652aacb5d7436938aea130eac0ff  ./定位演算法/AGENTS.md
 a080e461121b88244a9c90aa9bd4facc6fb8c6ef7021c9b7130f0aa13d264b8c  ./定位演算法/deploy_code/runtime/EDM/.gitignore
 c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  ./定位演算法/deploy_code/runtime/EDM/LICENSE
@@ -679,7 +679,7 @@ dee2bd49a95a08f0506373f2167630d8f756938cf1f280cccb820dca621a078a  ./控制介面
 5d5ac7f118f122168218781a8c5dda3a7d4611b11784b602a567edb2d2428167  ./控制介面程式/validate_system_profiles.py
 1b4bccfe32ba5142e07fba52213fdc245c513eaf23dda7b3612f47fd7f6bea02  ./控制介面程式/workspace_layout.py
 847f00a89ea964aae132e81fdeeb89d6231029bb544e650d4b3caca7c5039448  ./控制介面程式/影片模擬串流/README.md
-ce0e863d26b79f4bd9804ade56ee68c49f9aa82bf519c70b0c0d33574f6a96b8  ./控制介面程式/影片模擬串流/啟動.sh
+06c5b0062f554fa4f78e9302f41cd243a0f064dfa78cc3cd2f83e41d8aa6561d  ./控制介面程式/影片模擬串流/啟動.sh
 ea23fcaabb064b8481a66b8993e25a12a25161f3e64b19e2a91c326a80c675ae  ./控制介面程式/影片模擬串流/啟動_純TRACK測速.sh
 2f8f7c4b06553d85dd8c89646f615bb0d7b6a8725a1d59d5ccdc1696eb35b40c  ./控制介面程式/影片模擬串流/選擇啟動.py
 5c1d88aa030bd15f0e698ebcaeb12d881c84fbc4b3f79ec3e5c0c335a033ba35  ./控制介面程式/影片模擬串流/選擇啟動.sh

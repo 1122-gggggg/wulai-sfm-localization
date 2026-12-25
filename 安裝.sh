@@ -38,6 +38,9 @@ fi
 if [[ ! -e "$root_dir/.git" ]]; then
   fail "請勿使用 GitHub 的 Download ZIP，改用：git clone https://github.com/1122-gggggg/wulai-sfm-localization"
 fi
+if [[ "$root_dir" == /mnt/* ]] && grep -qi microsoft /proc/version; then
+  fail "程式放在 Windows 磁碟（$root_dir），在這裡執行會很慢或失敗。請輸入 cd ~ 之後，重新執行 README 的 git clone 那兩行。"
+fi
 if ! command -v apt-get >/dev/null 2>&1; then
   fail "目前只支援 Ubuntu 22.04 與 24.04。"
 fi

@@ -39,7 +39,8 @@
    wsl --install -d Ubuntu-22.04
    ```
 
-3. 重新開機。會跳出 Ubuntu 視窗，依畫面設定一組帳號和密碼（輸入密碼時畫面不會顯示，這是正常的）。
+3. 重新開機。會跳出 Ubuntu 視窗，依畫面設定一組帳號和密碼（帳號用英文小寫；輸入密碼時畫面不會顯示，這是正常的）。
+   沒有跳出視窗時，從「開始」選單開啟 **Ubuntu-22.04**；找不到它就再做一次步驟 2。
 4. 之後從「開始」選單開啟 **Ubuntu-22.04**，在那個視窗繼續做下面的 Ubuntu 步驟。
 
 ### Ubuntu
@@ -47,6 +48,7 @@
 開啟「終端機」，一次貼上一行，按 Enter：
 
 ```bash
+cd ~
 sudo apt update && sudo apt install -y git
 git clone https://github.com/1122-gggggg/wulai-sfm-localization
 cd wulai-sfm-localization
@@ -141,11 +143,14 @@ bash 一鍵啟動.sh
 
 | 看到的訊息 | 處理方式 |
 |---|---|
+| Windows 安裝 Ubuntu 時出現 `0x80370102` 或「未啟用虛擬化」 | 進入電腦的 BIOS 開啟虛擬化（Intel VT-x 或 AMD SVM），再做一次第 2 節 |
+| `程式放在 Windows 磁碟` | 輸入 `cd ~`，重新執行第 2 節的 `git clone` 那兩行 |
 | `找不到 NVIDIA 顯示卡或驅動程式`、`WSL 看不到 NVIDIA 顯示卡` | 更新 NVIDIA 驅動程式並重新開機。Windows 使用者要在 Windows 裡更新，不是在 Ubuntu 裡 |
 | `這台電腦尚未完成安裝` | 重新執行 `bash 安裝.sh` |
 | `請勿使用 GitHub 的 Download ZIP` | 刪掉資料夾，改用第 2 節的 `git clone` |
 | `無法下載 …` | 檢查網路後重新執行 `bash 安裝.sh` |
 | `找不到可用的本機 X/XWayland DISPLAY`、視窗沒有出現 | Windows：在 PowerShell 執行 `wsl --update` 和 `wsl --shutdown`，再重開 Ubuntu |
+| `啟動前檢查失敗` | 原因在上面的 `[simulator-preflight] ERROR` 那幾行。提到 `CUDA` 代表用不到 NVIDIA 顯示卡：更新驅動程式並重新開機（Windows 使用者在 Windows 裡更新） |
 | `匯入 … 失敗，停在第幾步` | 見第 4 節「匯入失敗時」 |
 | 影片在播，但一直是 `LOST` | 影片和地圖不是同一個場域、不是用 ANAFI 拍的，或畫面太晃、太暗 |
 

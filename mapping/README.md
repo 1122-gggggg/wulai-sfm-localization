@@ -44,8 +44,12 @@ bash 安裝.sh
 | 第 5 步「檢查」 | 確認引擎能用 | 畫面上標示失敗的項目就是問題 |
 
 仍然失敗時，把 `mapping/安裝紀錄.log` 傳給維護者。
-Windows 使用者裝完後再執行 `cd ~/wulai-sfm-localization/mapping && explorer.exe .`，在檔案總管的「開啟地圖工作台.cmd」
-按右鍵**建立捷徑**到桌面（不要直接複製檔案），之後雙擊捷徑即可。
+Windows 使用者裝完後再執行 `cd ~/wulai-sfm-localization/mapping && explorer.exe .`，在開啟的檔案總管裡對
+「開啟地圖工作台.cmd」按右鍵，選「傳送到」→「桌面（建立捷徑）」（Windows 11 要先點「顯示其他選項」）。
+之後雙擊桌面的捷徑即可。不要把檔案本身複製到桌面，那樣會開不起來。
+
+雙擊後若跳出「開啟檔案 - 安全性警告」（英文版是 Open File - Security Warning），按「執行」（Run）。
+程式放在 Ubuntu 裡，Windows 會把它當成外部位置而每次詢問。
 
 ---
 
