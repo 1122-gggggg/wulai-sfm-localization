@@ -77,6 +77,9 @@ def require_runtime_switch_safe(app) -> None:
     lock = app.__dict__.get("mission_route_lock")
     if (lock is not None and lock.active) or app._integrated_auto_active():
         raise ValueError("AUTO 任務進行中，禁止切換")
+    gps_ctrl = app.__dict__.get("_gps_controller")
+    if gps_ctrl is not None and gps_ctrl.active:
+        raise ValueError("GPS 自動導航進行中，禁止切換")
     if str(getattr(app.backend.state, "mode", "")).upper() == "AUTO":
         raise ValueError("AUTO 模式禁止切換")
     reader = getattr(app.backend, "runtime_switch_status", None)
@@ -111,6 +114,9 @@ def request_stream_mode(app, mode: InterfaceMode, *, video_directory: Path) -> N
             raise ValueError("runtime 切換尚未設定")
         if app.__dict__.get("_route_editor_window") is not None or app.__dict__.get("_route_editor_loading", False):
             raise ValueError("請先關閉航線編輯器再切換串流")
+        gps_ctrl = app.__dict__.get("_gps_controller")
+        if gps_ctrl is not None and gps_ctrl.window_open:
+            raise ValueError("請先關閉 GPS 航點規劃視窗再切換串流")
         video = _choose_video(app, video_directory) if mode is InterfaceMode.SIMULATED_STREAM else None
         if mode is InterfaceMode.SIMULATED_STREAM and video is None:
             return

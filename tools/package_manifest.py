@@ -41,6 +41,7 @@ EXCLUDED_PARTS = {
     "mission_snapshots",
     # direct 後端的執行期 scratch (see .gitignore); regenerated on every run.
     "direct_reloc_cache",
+    "map_tiles_cache",
     "outputs",
     "package_git",
     # Large binary artifacts kept local only (see .gitignore); not shipped in the manifest.
